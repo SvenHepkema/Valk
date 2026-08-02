@@ -1,8 +1,10 @@
 # How to clone Maximus
 
-1. Clone maximus.
+1. Clone maximus and checkout the paper commit.
 	```sh
     git clone git@gitlab.inf.ethz.ch:PUB-SYSTEMS/eth-dataprocessing/Maximus.git
+    cd Maximus
+    git checkout 1efa1158d893743c8274e99dfbc06bd8e254ae47
 	```
 2. Copy this folder into Maximus.
 	```sh
