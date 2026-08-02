@@ -1,12 +1,19 @@
 This repository contains the artifacts and reproduction steps, for the paper 'Over the Memory Wall, Into the Instruction Wall: The New Bottleneck in GPU Data Processing'.
 
-The dataset of the paper is contained `./data`. 
+The dataset of the paper is stored in `./data`. 
 
 # Reproduction Steps
 
-If you want to only reproduce the figures and tables, skip to step 3 (you can use the dataset stored in `./data').
+Before you start, clone the repository and this branch:
 
-If you want to only test the Valk UI, skip to step 4 (you can use the dataset stored in `./data').
+```sh
+git clone -b vldb-2027-artifact git@github.com:SvenHepkema/Valk.git
+cd Valk
+```
+
+*If you want to only reproduce the figures and tables*, skip to step 3 (you can use the dataset stored in `./data').
+
+*If you want to only test the Valk UI*, skip to step 4 (you can use the dataset stored in `./data').
 
 To fully reproduce the paper:
 

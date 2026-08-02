@@ -1,4 +1,4 @@
-# How to show site
+# How to use the UI
 
 1. Enter valk-ui directory.
 ```sh 
