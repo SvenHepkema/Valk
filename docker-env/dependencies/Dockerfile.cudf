@@ -1,0 +1,19 @@
+FROM maximus-base:latest
+
+ENV PARALLEL_LEVEL=${BUILD_PROC}
+
+# Should be same major and minor
+ENV CUDF_VERSION=25.12.00
+ENV RAPIDS_VERSION=25.12
+
+RUN git clone \
+    --depth 1 \
+    --branch v${CUDF_VERSION} \
+    --single-branch \
+    https://github.com/rapidsai/cudf.git \
+    cudf && \
+    cd cudf && \
+    CC=gcc CXX=g++ CUDACXX=nvcc INSTALL_PREFIX=${INSTALL_DIR}/cudf_install \
+    ./build.sh libcudf --disable_nvtx --ptds \
+    --cmake-args=\"-DCMAKE_PREFIX_PATH=${INSTALL_DIR}/cudf_install -Drapids-cmake-version=${RAPIDS_VERSION}\" && \
+    cd .. && rm -rf cudf

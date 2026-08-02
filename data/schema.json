@@ -1,0 +1,1280 @@
+{
+  "kernels": {
+    "operator_id": {
+      "description": "Identifier of the relational operator this kernel belongs to.",
+      "formula": "operator_id",
+      "unit": "",
+      "source": "maximus"
+    },
+    "operator_type": {
+      "description": "Type of the relational operator (FILTER, HASH_JOIN, GROUP_BY, ...).",
+      "formula": "operator_type",
+      "unit": "",
+      "source": "maximus"
+    },
+    "short_name": {
+      "description": "Name of the source code function, without template metaprogramming compiler mangling artifacts.",
+      "formula": "kernel_name",
+      "unit": "",
+      "source": "nsys"
+    },
+    "nsys_time_ms": {
+      "description": "Kernel duration as measured by NSYS.",
+      "formula": "duration / 1000000",
+      "unit": "ms",
+      "source": "nsys"
+    },
+    "inst_count": {
+      "description": "Total instructions executed across the SM.",
+      "formula": "sm__inst_executed.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "ipc": {
+      "description": "Instructions per cycle.",
+      "formula": "sm__inst_executed.sum_roofline / (sm__cycles_elapsed.sum.per_second_roofline * (gpu__time_duration.sum_roofline / 1000000000))",
+      "unit": "inst/cycle",
+      "source": "ncu-no-clock-control"
+    },
+    "dram_bytes": {
+      "description": "Bytes transferred to and from DRAM.",
+      "formula": "dram__bytes.sum",
+      "unit": "bytes",
+      "source": "ncu"
+    },
+    "dram_bw_pct": {
+      "description": "DRAM throughput as a percentage of peak sustained.",
+      "formula": "dram__throughput.sum.pct_of_peak_sustained_elapsed",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "l2_bytes": {
+      "description": "Bytes transferred through L2.",
+      "formula": "lts__t_bytes.sum",
+      "unit": "bytes",
+      "source": "ncu"
+    },
+    "l2_bw_pct": {
+      "description": "L2 throughput as a percentage of peak sustained.",
+      "formula": "lts__throughput.sum.pct_of_peak_sustained_elapsed",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "l2_sector_hit_pct": {
+      "description": "L2 sector hit rate.",
+      "formula": "lts__t_sector_hit_rate.ratio * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "l1_bytes": {
+      "description": "Bytes transferred through L1.",
+      "formula": "l1tex__t_bytes.sum",
+      "unit": "bytes",
+      "source": "ncu"
+    },
+    "l1_bw_pct": {
+      "description": "L1 throughput as a percentage of peak sustained.",
+      "formula": "l1tex__throughput.sum.pct_of_peak_sustained_elapsed",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "l1_sector_hit_pct": {
+      "description": "L1 sector hit rate.",
+      "formula": "l1tex__t_sector_hit_rate.ratio * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "total_memory_amplification": {
+      "description": "Global-memory bytes moved through L1 vs bytes requested by SASS (load + store).",
+      "formula": "(l1tex__t_bytes_pipe_lsu_mem_global_op_ld.sum + l1tex__t_bytes_pipe_lsu_mem_global_op_st.sum) / (smsp__sass_data_bytes_mem_global_op_ld.sum + smsp__sass_data_bytes_mem_global_op_st.sum)",
+      "unit": "x",
+      "source": "ncu"
+    },
+    "read_memory_amplification": {
+      "description": "Global load bytes through L1 vs SASS load bytes.",
+      "formula": "l1tex__t_bytes_pipe_lsu_mem_global_op_ld.sum / smsp__sass_data_bytes_mem_global_op_ld.sum",
+      "unit": "x",
+      "source": "ncu"
+    },
+    "write_memory_amplification": {
+      "description": "Global store bytes through L1 vs SASS store bytes.",
+      "formula": "l1tex__t_bytes_pipe_lsu_mem_global_op_st.sum / smsp__sass_data_bytes_mem_global_op_st.sum",
+      "unit": "x",
+      "source": "ncu"
+    },
+    "rf_intensity_dram": {
+      "description": "Operational intensity at DRAM (instructions per DRAM sector).",
+      "formula": "sm__inst_executed.sum_roofline / dram__sectors.sum_roofline",
+      "unit": "inst/sector",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_intensity_l2": {
+      "description": "Operational intensity at L2 (instructions per L2 sector), as NCU sections calculate it.",
+      "formula": "sm__inst_executed.sum_roofline / lts__lts2xbar_cycles_active.sum_roofline",
+      "unit": "inst/sector",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_intensity_l1": {
+      "description": "Operational intensity at L1 (instructions per L1 sector), as NCU sections calculate it.",
+      "formula": "sm__inst_executed.sum_roofline / (coalesce(l1tex__lsu_writeback_active_mem_lg.sum_roofline, l1tex__lsu_writeback_active_mem_lgds.sum_roofline) * 4)",
+      "unit": "inst/sector",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_performance": {
+      "description": "Achieved performance (instructions per second).",
+      "formula": "sm__inst_executed.sum.per_second_roofline",
+      "unit": "inst/s",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_bandwidth_dram": {
+      "description": "Achieved DRAM bandwidth.",
+      "formula": "dram__sectors.sum.per_second_roofline",
+      "unit": "sectors/s",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_bandwidth_l2": {
+      "description": "Achieved L2 bandwidth, as NCU sections calculate it.",
+      "formula": "lts__lts2xbar_cycles_active.sum.per_second_roofline",
+      "unit": "sectors/s",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_bandwidth_l1": {
+      "description": "Achieved L1 bandwidth, as NCU sections calculate it.",
+      "formula": "coalesce(l1tex__lsu_writeback_active_mem_lg.sum.per_second_roofline, l1tex__lsu_writeback_active_mem_lgds.sum.per_second_roofline) * 4",
+      "unit": "sectors/s",
+      "source": "ncu-no-clock-control"
+    },
+    "ncu_cycles": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__cycles_elapsed.sum",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "ncu_time_ms": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum / 1000000",
+      "unit": "ms",
+      "source": "ncu"
+    },
+    "ncu_rf_cycles": {
+      "description": "Kernel duration as measured by NCU without clock control.",
+      "formula": "gpu__cycles_elapsed.sum_roofline",
+      "unit": "cycles",
+      "source": "ncu-no-clock-control"
+    },
+    "ncu_rf_time_ms": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum_roofline / 1000000",
+      "unit": "ms",
+      "source": "ncu-no-clock-control"
+    },
+    "start": {
+      "description": "Kernel start (made zero-relative to the trace start by the partitioner).",
+      "formula": "start",
+      "unit": "ns",
+      "source": "nsys"
+    },
+    "end": {
+      "description": "Kernel end (made zero-relative to the trace start by the partitioner).",
+      "formula": "end",
+      "unit": "ns",
+      "source": "nsys"
+    },
+    "launch_sm_count": {
+      "description": "",
+      "formula": "launch__sm_count",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_thread_count": {
+      "description": "",
+      "formula": "launch__thread_count",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_waves_per_multiprocessor": {
+      "description": "",
+      "formula": "launch__waves_per_multiprocessor",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_block_dim_x": {
+      "description": "",
+      "formula": "launch__block_dim_x",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_block_dim_y": {
+      "description": "",
+      "formula": "launch__block_dim_y",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_block_dim_z": {
+      "description": "",
+      "formula": "launch__block_dim_z",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_block_size": {
+      "description": "",
+      "formula": "launch__block_size",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_grid_dim_x": {
+      "description": "",
+      "formula": "launch__grid_dim_x",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_grid_dim_y": {
+      "description": "",
+      "formula": "launch__grid_dim_y",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_grid_dim_z": {
+      "description": "",
+      "formula": "launch__grid_dim_z",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_grid_size": {
+      "description": "",
+      "formula": "launch__grid_size",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_registers_per_thread": {
+      "description": "",
+      "formula": "launch__registers_per_thread",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_registers_per_thread_allocated": {
+      "description": "",
+      "formula": "launch__registers_per_thread_allocated",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_shared_mem_config_size": {
+      "description": "",
+      "formula": "launch__shared_mem_config_size",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_shared_mem_per_block": {
+      "description": "",
+      "formula": "launch__shared_mem_per_block",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_shared_mem_per_block_allocated": {
+      "description": "",
+      "formula": "launch__shared_mem_per_block_allocated",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_shared_mem_per_block_driver": {
+      "description": "",
+      "formula": "launch__shared_mem_per_block_driver",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_shared_mem_per_block_dynamic": {
+      "description": "",
+      "formula": "launch__shared_mem_per_block_dynamic",
+      "unit": "",
+      "source": "ncu"
+    },
+    "launch_shared_mem_per_block_static": {
+      "description": "",
+      "formula": "launch__shared_mem_per_block_static",
+      "unit": "",
+      "source": "ncu"
+    },
+    "long_name": {
+      "description": "Demangled kernel name.",
+      "formula": "demangled_kernel_name",
+      "unit": "",
+      "source": "nsys"
+    },
+    "nsys_time_ns": {
+      "description": "Kernel duration as measured by NSYS.",
+      "formula": "duration",
+      "unit": "ns",
+      "source": "nsys"
+    },
+    "ncu_time_ns": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum",
+      "unit": "ns",
+      "source": "ncu"
+    },
+    "ncu_rf_time_ns": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum_roofline",
+      "unit": "ns",
+      "source": "ncu-no-clock-control"
+    },
+    "nsys_time_s": {
+      "description": "Kernel duration as measured by NSYS.",
+      "formula": "duration / 1000000000",
+      "unit": "s",
+      "source": "nsys"
+    },
+    "ncu_time_s": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum / 1000000000",
+      "unit": "s",
+      "source": "ncu"
+    },
+    "ncu_rf_time_s": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum_roofline / 1000000000",
+      "unit": "s",
+      "source": "ncu-no-clock-control"
+    },
+    "achieved_occupancy_pct": {
+      "description": "Achieved occupancy: average resident warps per scheduler over active cycles, as a share of the hardware maximum (equivalent to smsp__warps_active.avg.pct_of_peak_sustained_active).",
+      "formula": "smsp__warps_active.sum / smsp__cycles_active.sum / device__attribute_max_warps_per_scheduler * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "theoretical_occupancy_pct": {
+      "description": "Theoretical occupancy: the occupancy ceiling the launch configuration allows, as a share of the hardware maximum warps per SM. Set by the per-thread register count, the per-block shared memory and the block size / CTA slots \u2014 not by how well the warps are kept resident at run time, which is achieved_occupancy_pct.",
+      "formula": "sm__maximum_warps_per_active_cycle_pct",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "barrier_stall_pct": {
+      "description": "Share of active warps stalled on 'barrier'.",
+      "formula": "smsp__warps_issue_stalled_barrier.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "branch_resolving_stall_pct": {
+      "description": "Share of active warps stalled on 'branch_resolving'.",
+      "formula": "smsp__warps_issue_stalled_branch_resolving.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "dispatch_stall_stall_pct": {
+      "description": "Share of active warps stalled on 'dispatch_stall'.",
+      "formula": "smsp__warps_issue_stalled_dispatch_stall.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "drain_stall_pct": {
+      "description": "Share of active warps stalled on 'drain'.",
+      "formula": "smsp__warps_issue_stalled_drain.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "gmma_stall_pct": {
+      "description": "Share of active warps stalled on 'gmma'.",
+      "formula": "smsp__warps_issue_stalled_gmma.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "imc_miss_stall_pct": {
+      "description": "Share of active warps stalled on 'imc_miss'.",
+      "formula": "smsp__warps_issue_stalled_imc_miss.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "lg_throttle_stall_pct": {
+      "description": "Share of active warps stalled on 'lg_throttle'.",
+      "formula": "smsp__warps_issue_stalled_lg_throttle.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "long_scoreboard_stall_pct": {
+      "description": "Share of active warps stalled on 'long_scoreboard'.",
+      "formula": "smsp__warps_issue_stalled_long_scoreboard.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "math_pipe_throttle_stall_pct": {
+      "description": "Share of active warps stalled on 'math_pipe_throttle'.",
+      "formula": "smsp__warps_issue_stalled_math_pipe_throttle.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "membar_stall_pct": {
+      "description": "Share of active warps stalled on 'membar'.",
+      "formula": "smsp__warps_issue_stalled_membar.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "mio_throttle_stall_pct": {
+      "description": "Share of active warps stalled on 'mio_throttle'.",
+      "formula": "smsp__warps_issue_stalled_mio_throttle.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "misc_stall_pct": {
+      "description": "Share of active warps stalled on 'misc'.",
+      "formula": "smsp__warps_issue_stalled_misc.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "no_instruction_stall_pct": {
+      "description": "Share of active warps stalled on 'no_instruction'.",
+      "formula": "smsp__warps_issue_stalled_no_instruction.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "not_selected_stall_pct": {
+      "description": "Share of active warps stalled on 'not_selected'.",
+      "formula": "smsp__warps_issue_stalled_not_selected.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "selected_stall_pct": {
+      "description": "Share of active warps stalled on 'selected'.",
+      "formula": "smsp__warps_issue_stalled_selected.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "short_scoreboard_stall_pct": {
+      "description": "Share of active warps stalled on 'short_scoreboard'.",
+      "formula": "smsp__warps_issue_stalled_short_scoreboard.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "sleeping_stall_pct": {
+      "description": "Share of active warps stalled on 'sleeping'.",
+      "formula": "smsp__warps_issue_stalled_sleeping.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tex_throttle_stall_pct": {
+      "description": "Share of active warps stalled on 'tex_throttle'.",
+      "formula": "smsp__warps_issue_stalled_tex_throttle.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "wait_stall_pct": {
+      "description": "Share of active warps stalled on 'wait'.",
+      "formula": "smsp__warps_issue_stalled_wait.sum / smsp__warps_active.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "adu_inst_count": {
+      "description": "Instructions executed on the adu pipe.",
+      "formula": "smsp__inst_executed_pipe_adu.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "adu_inst_pct": {
+      "description": "Share of SM instructions executed on the adu pipe.",
+      "formula": "smsp__inst_executed_pipe_adu.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "alu_inst_count": {
+      "description": "Instructions executed on the alu pipe.",
+      "formula": "smsp__inst_executed_pipe_alu.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "alu_inst_pct": {
+      "description": "Share of SM instructions executed on the alu pipe.",
+      "formula": "smsp__inst_executed_pipe_alu.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "cbu_inst_count": {
+      "description": "Instructions executed on the cbu pipe.",
+      "formula": "smsp__inst_executed_pipe_cbu.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "cbu_inst_pct": {
+      "description": "Share of SM instructions executed on the cbu pipe.",
+      "formula": "smsp__inst_executed_pipe_cbu.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "cbu_pred_off_all_inst_count": {
+      "description": "Instructions executed on the cbu_pred_off_all pipe.",
+      "formula": "smsp__inst_executed_pipe_cbu_pred_off_all.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "cbu_pred_off_all_inst_pct": {
+      "description": "Share of SM instructions executed on the cbu_pred_off_all pipe.",
+      "formula": "smsp__inst_executed_pipe_cbu_pred_off_all.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "cbu_pred_on_any_inst_count": {
+      "description": "Instructions executed on the cbu_pred_on_any pipe.",
+      "formula": "smsp__inst_executed_pipe_cbu_pred_on_any.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "cbu_pred_on_any_inst_pct": {
+      "description": "Share of SM instructions executed on the cbu_pred_on_any pipe.",
+      "formula": "smsp__inst_executed_pipe_cbu_pred_on_any.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "fma_inst_count": {
+      "description": "Instructions executed on the fma pipe.",
+      "formula": "smsp__inst_executed_pipe_fma.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "fma_inst_pct": {
+      "description": "Share of SM instructions executed on the fma pipe.",
+      "formula": "smsp__inst_executed_pipe_fma.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "fma_type_fp16_inst_count": {
+      "description": "Instructions executed on the fma_type_fp16 pipe.",
+      "formula": "smsp__inst_executed_pipe_fma_type_fp16.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "fma_type_fp16_inst_pct": {
+      "description": "Share of SM instructions executed on the fma_type_fp16 pipe.",
+      "formula": "smsp__inst_executed_pipe_fma_type_fp16.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "fmaheavy_inst_count": {
+      "description": "Instructions executed on the fmaheavy pipe.",
+      "formula": "smsp__inst_executed_pipe_fmaheavy.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "fmaheavy_inst_pct": {
+      "description": "Share of SM instructions executed on the fmaheavy pipe.",
+      "formula": "smsp__inst_executed_pipe_fmaheavy.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "fmalite_inst_count": {
+      "description": "Instructions executed on the fmalite pipe.",
+      "formula": "smsp__inst_executed_pipe_fmalite.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "fmalite_inst_pct": {
+      "description": "Share of SM instructions executed on the fmalite pipe.",
+      "formula": "smsp__inst_executed_pipe_fmalite.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "fp64_inst_count": {
+      "description": "Instructions executed on the fp64 pipe.",
+      "formula": "smsp__inst_executed_pipe_fp64.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "fp64_inst_pct": {
+      "description": "Share of SM instructions executed on the fp64 pipe.",
+      "formula": "smsp__inst_executed_pipe_fp64.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "ipa_inst_count": {
+      "description": "Instructions executed on the ipa pipe.",
+      "formula": "smsp__inst_executed_pipe_ipa.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "ipa_inst_pct": {
+      "description": "Share of SM instructions executed on the ipa pipe.",
+      "formula": "smsp__inst_executed_pipe_ipa.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "lsu_inst_count": {
+      "description": "Instructions executed on the lsu pipe.",
+      "formula": "smsp__inst_executed_pipe_lsu.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "lsu_inst_pct": {
+      "description": "Share of SM instructions executed on the lsu pipe.",
+      "formula": "smsp__inst_executed_pipe_lsu.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tensor_inst_count": {
+      "description": "Instructions executed on the tensor pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tensor_inst_pct": {
+      "description": "Share of SM instructions executed on the tensor pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tensor_op_dmma_inst_count": {
+      "description": "Instructions executed on the tensor_op_dmma pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_dmma.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tensor_op_dmma_inst_pct": {
+      "description": "Share of SM instructions executed on the tensor_op_dmma pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_dmma.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tensor_op_gmma_inst_count": {
+      "description": "Instructions executed on the tensor_op_gmma pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_gmma.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tensor_op_gmma_inst_pct": {
+      "description": "Share of SM instructions executed on the tensor_op_gmma pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_gmma.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tensor_op_hmma_inst_count": {
+      "description": "Instructions executed on the tensor_op_hmma pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_hmma.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tensor_op_hmma_inst_pct": {
+      "description": "Share of SM instructions executed on the tensor_op_hmma pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_hmma.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tensor_op_hmma_type_hfma2_inst_count": {
+      "description": "Instructions executed on the tensor_op_hmma_type_hfma2 pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_hmma_type_hfma2.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tensor_op_hmma_type_hfma2_inst_pct": {
+      "description": "Share of SM instructions executed on the tensor_op_hmma_type_hfma2 pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_hmma_type_hfma2.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tensor_op_imma_inst_count": {
+      "description": "Instructions executed on the tensor_op_imma pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_imma.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tensor_op_imma_inst_pct": {
+      "description": "Share of SM instructions executed on the tensor_op_imma pipe.",
+      "formula": "smsp__inst_executed_pipe_tensor_op_imma.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tex_inst_count": {
+      "description": "Instructions executed on the tex pipe.",
+      "formula": "smsp__inst_executed_pipe_tex.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tex_inst_pct": {
+      "description": "Share of SM instructions executed on the tex pipe.",
+      "formula": "smsp__inst_executed_pipe_tex.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tma_inst_count": {
+      "description": "Instructions executed on the tma pipe.",
+      "formula": "smsp__inst_executed_pipe_tma.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tma_inst_pct": {
+      "description": "Share of SM instructions executed on the tma pipe.",
+      "formula": "smsp__inst_executed_pipe_tma.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tma_pred_off_all_inst_count": {
+      "description": "Instructions executed on the tma_pred_off_all pipe.",
+      "formula": "smsp__inst_executed_pipe_tma_pred_off_all.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tma_pred_off_all_inst_pct": {
+      "description": "Share of SM instructions executed on the tma_pred_off_all pipe.",
+      "formula": "smsp__inst_executed_pipe_tma_pred_off_all.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "tma_pred_on_any_inst_count": {
+      "description": "Instructions executed on the tma_pred_on_any pipe.",
+      "formula": "smsp__inst_executed_pipe_tma_pred_on_any.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "tma_pred_on_any_inst_pct": {
+      "description": "Share of SM instructions executed on the tma_pred_on_any pipe.",
+      "formula": "smsp__inst_executed_pipe_tma_pred_on_any.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "uniform_inst_count": {
+      "description": "Instructions executed on the uniform pipe.",
+      "formula": "smsp__inst_executed_pipe_uniform.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "uniform_inst_pct": {
+      "description": "Share of SM instructions executed on the uniform pipe.",
+      "formula": "smsp__inst_executed_pipe_uniform.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "xu_inst_count": {
+      "description": "Instructions executed on the xu pipe.",
+      "formula": "smsp__inst_executed_pipe_xu.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "xu_inst_pct": {
+      "description": "Share of SM instructions executed on the xu pipe.",
+      "formula": "smsp__inst_executed_pipe_xu.sum / smsp__inst_executed.sum * 100",
+      "unit": "%",
+      "source": "ncu"
+    },
+    "barrier_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'barrier'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_barrier.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "branch_resolving_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'branch_resolving'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_branch_resolving.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "dispatch_stall_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'dispatch_stall'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_dispatch_stall.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "drain_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'drain'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_drain.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "gmma_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'gmma'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_gmma.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "imc_miss_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'imc_miss'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_imc_miss.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "lg_throttle_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'lg_throttle'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_lg_throttle.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "long_scoreboard_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'long_scoreboard'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_long_scoreboard.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "math_pipe_throttle_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'math_pipe_throttle'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_math_pipe_throttle.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "membar_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'membar'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_membar.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "mio_throttle_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'mio_throttle'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_mio_throttle.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "misc_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'misc'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_misc.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "no_instruction_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'no_instruction'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_no_instruction.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "not_selected_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'not_selected'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_not_selected.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "selected_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'selected'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_selected.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "short_scoreboard_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'short_scoreboard'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_short_scoreboard.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "sleeping_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'sleeping'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_sleeping.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "tex_throttle_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'tex_throttle'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_tex_throttle.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "wait_latency_cycles": {
+      "description": "Average warp issue-stall latency attributed to 'wait'.",
+      "formula": "smsp__average_warp_latency_issue_stalled_wait.ratio",
+      "unit": "cycles",
+      "source": "ncu"
+    },
+    "op_bit_inst_count": {
+      "description": "Thread-level 'bit' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_bit_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_control_inst_count": {
+      "description": "Thread-level 'control' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_control_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_conversion_inst_count": {
+      "description": "Thread-level 'conversion' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_conversion_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_dadd_inst_count": {
+      "description": "Thread-level 'dadd' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_dadd_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_dfma_inst_count": {
+      "description": "Thread-level 'dfma' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_dfma_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_dmul_inst_count": {
+      "description": "Thread-level 'dmul' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_dmul_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_fadd_inst_count": {
+      "description": "Thread-level 'fadd' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_fadd_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_ffma_inst_count": {
+      "description": "Thread-level 'ffma' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_ffma_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_fmul_inst_count": {
+      "description": "Thread-level 'fmul' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_fmul_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_fp16_inst_count": {
+      "description": "Thread-level 'fp16' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_fp16_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_fp32_inst_count": {
+      "description": "Thread-level 'fp32' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_fp32_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_fp64_inst_count": {
+      "description": "Thread-level 'fp64' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_fp64_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_fp8_inst_count": {
+      "description": "Thread-level 'fp8' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_fp8_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_hadd_inst_count": {
+      "description": "Thread-level 'hadd' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_hadd_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_hfma_inst_count": {
+      "description": "Thread-level 'hfma' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_hfma_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_hmul_inst_count": {
+      "description": "Thread-level 'hmul' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_hmul_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_integer_inst_count": {
+      "description": "Thread-level 'integer' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_integer_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_inter_thread_communication_inst_count": {
+      "description": "Thread-level 'inter_thread_communication' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_inter_thread_communication_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_memory_inst_count": {
+      "description": "Thread-level 'memory' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_memory_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_misc_inst_count": {
+      "description": "Thread-level 'misc' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_misc_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    },
+    "op_uniform_inst_count": {
+      "description": "Thread-level 'uniform' instructions executed (predicate-on).",
+      "formula": "sm__sass_thread_inst_executed_op_uniform_pred_on.sum",
+      "unit": "instructions",
+      "source": "ncu"
+    }
+  },
+  "operators": {
+    "type": {
+      "description": "Relational operator type (FILTER, HASH_JOIN, GROUP_BY, ...).",
+      "formula": "operator_type",
+      "unit": "",
+      "source": "maximus"
+    },
+    "start": {
+      "description": "Operator start time (made zero-relative by the partitioner).",
+      "formula": "start",
+      "unit": "",
+      "source": "nsys"
+    },
+    "end": {
+      "description": "Operator end time (made zero-relative by the partitioner).",
+      "formula": "end",
+      "unit": "",
+      "source": "nsys"
+    },
+    "operator_id": {
+      "description": "Operator identifier (links kernels to operators).",
+      "formula": "operator_id",
+      "unit": "",
+      "source": "maximus"
+    },
+    "node_id": {
+      "description": "Query-plan node identifier (links operators to plan nodes).",
+      "formula": "node_id",
+      "unit": "",
+      "source": "maximus"
+    }
+  },
+  "memcpys": {
+    "bandwidth_gb_s": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "bytes": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "copy_type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "end": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_id": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "query": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sf": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "start": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "tag": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    }
+  },
+  "memsets": {
+    "end": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_id": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "query": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sf": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "start": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "tag": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    }
+  },
+  "overheads": {
+    "end": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "label": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_id": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "query": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sf": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "start": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "tag": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    }
+  },
+  "sampling_metrics": {
+    "gpu": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "query": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "read_dram_bw_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sf": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sm_active_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sm_issue_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "tag": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "timestamp": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "total_dram_bw_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "write_dram_bw_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    }
+  }
+}

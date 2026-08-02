@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" id="falcon_square" width="128" height="128" viewBox="0 0 128 128" version="1.1">
+  <g fill-rule="evenodd">
+    <path d="M62,40 C38,30 16,30 1,47 C19,43 43,49 56,63 C58,55 60,47 62,40 Z" fill="#9aa6b2"/>
+    <path d="M66,40 C90,30 112,30 127,47 C109,43 85,49 72,63 C70,55 68,47 66,40 Z" fill="#9aa6b2"/>
+    <path d="M62,34 C38,24 16,26 1,47 C18,38 43,43 56,57 C58,49 60,41 62,34 Z" fill="#1c2330"/>
+    <path d="M66,34 C90,24 112,26 127,47 C110,38 85,43 72,57 C70,49 68,41 66,34 Z" fill="#1c2330"/>
+    <polygon points="64,2 56,24 64,34 72,24" fill="#1c2330"/>
+    <polygon points="64,2 72,24 64,34" fill="#9aa6b2"/>
+    <polygon points="64,22 52,48 58,94 64,80 70,94 76,48" fill="#1c2330"/>
+    <polygon points="58,94 50,124 64,98 78,124 70,94 64,86" fill="#1c2330"/>
+    <polygon points="64,98 57,118 64,104 71,118" fill="#ffffff"/>
+  </g>
+</svg>

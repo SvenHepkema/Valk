@@ -1,0 +1,33 @@
+FROM maximus-base:latest
+
+COPY --from=maximus-dependency-caliper:latest /usr/local/caliper_install /usr/local/caliper_install
+COPY --from=maximus-dependency-cudf:latest /usr/local/cudf_install /usr/local/cudf_install
+COPY --from=maximus-dependency-taskflow:latest /usr/local/taskflow_install /usr/local/taskflow_install
+COPY --from=maximus-dependency-arrow:latest /usr/local/arrow_install /usr/local/arrow_install
+
+# We need to setup LD_LIBRARY_PATH correctly, otherwise you will might get cudaErrorInsufficientDriver error (which is not actually what happens)
+ARG TARGETARCH
+
+RUN if [ "$TARGETARCH" = "amd64" ]; then \
+        ln -s /usr/lib/x86_64-linux-gnu /usr/lib/target-lib; \
+    elif [ "$TARGETARCH" = "arm64" ]; then \
+        ln -s /usr/lib/aarch64-linux-gnu /usr/lib/target-lib; \
+    else \
+        echo "Unsupported architecture: $TARGETARCH" && exit 1; \
+    fi
+
+ENV LD_LIBRARY_PATH=/usr/lib/target-lib:$LD_LIBRARY_PATH
+
+# ===============================================================
+# Install nsys
+# https://developer.nvidia.com/nsight-systems/get-started
+
+ARG NSYS_URL=https://developer.nvidia.com/downloads/assets/tools/secure/nsight-systems/2026_1/
+
+RUN apt-get update && apt install -y --no-install-recommends wget 
+RUN if [ "$TARGETARCH" = "arm64" ]; then \
+        NSYS_PKG=nsight-systems-cli-2026.1.2_2026.1.2.63-1_arm64.deb; \
+    else \
+        NSYS_PKG=NsightSystems-linux-cli-public-2026.1.2.63-3729663.deb; \
+    fi && \
+		wget ${NSYS_URL}${NSYS_PKG} && dpkg -i $NSYS_PKG && rm $NSYS_PKG

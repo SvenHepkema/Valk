@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Valk</title>
+  <link rel="icon" type="image/x-icon" href="/assets/logo_square.svg">
+  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/query-plan.css" />
+  <!-- ECharts via CDN. Pinned for reproducibility. Loaded in the shell so the
+       inspector view has it available the moment it mounts (no per-view load). -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+</head>
+<body>
+  <!-- Single mount point. The router swaps view DOM in and out of here. -->
+  <div id="app"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

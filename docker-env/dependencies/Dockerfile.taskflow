@@ -1,0 +1,15 @@
+FROM maximus-base:latest
+
+RUN git clone \
+    --recursive \
+    --depth 1 \
+    --branch v3.11.0 \
+    --single-branch \
+    https://github.com/taskflow/taskflow && \
+    cd taskflow && \
+    cmake -S . -B build -G Ninja \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_INSTALL_PREFIX=${INSTALL_DIR}/taskflow_install && \
+    cmake --build build -j${BUILD_PROC} && \
+    cmake --build build --target install && \
+    cd .. && rm -rf taskflow

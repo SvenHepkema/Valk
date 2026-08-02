@@ -1,0 +1,345 @@
+/* Query-plan view styles.
+ *
+ * Kept in a separate stylesheet (linked from index.html) rather than appended
+ * to style.css, so the main stylesheet is untouched. Everything here reuses the
+ * existing design tokens (:root in style.css) so the plan reads as part of the
+ * same surface as the timeline, not a bolted-on widget.
+ *
+ * Layering inside .qp-viewport (bottom -> top):
+ *   .qp-edges  (SVG, pointer-events:none)   curved edges + row-count labels
+ *   .qp-nodes  (HTML, pointer-events:none)  absolutely-positioned node boxes
+ *   .qp-minimap                              overview + draggable viewport rect
+ * Both .qp-edges <g> and .qp-nodes share one zoom transform.
+ */
+
+.qp-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-family);
+}
+
+/* --- Toolbar --- */
+.qp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.qp-toolbar-spacer {
+  flex: 1;
+}
+.qp-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.qp-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+/* --- Viewport (pannable/zoomable canvas) --- */
+.qp-viewport {
+  position: relative;
+  flex: 1;
+  height: 0;
+  overflow: hidden;
+  /* Faint dot grid to make panning legible; purely decorative. 
+  background-color: var(--surface);
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 22px 22px;
+  background-position: -1px -1px;
+  /* Let d3-zoom own touch gestures (pinch-zoom / one-finger pan) on mobile. */
+  touch-action: none;
+}
+
+/* --- Edge layer --- */
+.qp-edges {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.qp-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-opacity: 0.85;
+  stroke-linecap: round;
+}
+.qp-edge-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  fill: var(--text-muted);
+  text-anchor: middle;
+  dominant-baseline: middle;
+  /* White halo so labels stay readable where they cross an edge. */
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+/* --- Node layer --- */
+.qp-nodes {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.qp-node {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 134px;
+  max-width: 240px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--node-accent, var(--border-strong));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  pointer-events: auto;
+  /* Animate repositioning on expand/collapse and relayout. */
+  transition: left 0.25s ease, top 0.25s ease, box-shadow 0.12s ease,
+    border-color 0.12s ease;
+}
+.qp-node:hover {
+  border-color: var(--border-strong);
+}
+/* Selection: a dark ring, matching the timeline's thick-black-border idiom,
+   while preserving the accent left-border. */
+.qp-node.qp-selected {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.qp-node-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qp-node-titlewrap {
+  min-width: 0;
+}
+.qp-node-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  /* Wrap to at most two lines, then ellipsize. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.qp-node-table {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 0 5px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Execution-time arc (top-right) */
+.qp-arc-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+}
+.qp-arc {
+  width: 26px;
+  height: 26px;
+  display: block;
+}
+.qp-arc-bg {
+  fill: none;
+  stroke: var(--border);
+  stroke-width: 3;
+}
+.qp-arc-fg {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.qp-arc-label {
+  margin-top: 1px;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Metric body */
+.qp-node-body {
+  margin-top: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+}
+.qp-metric {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+.qp-metric-k {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.qp-metric-v {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Foot: expand toggle (left) + execution-target pill (right) */
+.qp-node-foot {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qp-expand-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1px 7px;
+  font-size: 10px;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.qp-expand-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+/* Hardware-target badges. Deliberately neutral hardware colors — NOT the data
+   palette — so they never collide with an operator's accent color. */
+.qp-pill {
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #fff;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.qp-pill-gpu {
+  background: #1f2937;
+}
+.qp-pill-cpu {
+  background: #64748b;
+}
+.qp-pill-fpga {
+  background: #b45309;
+}
+
+/* --- Minimap --- */
+.qp-minimap {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 168px;
+  height: 120px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+  cursor: pointer;
+  opacity: 0.96;
+  z-index: 5;
+  touch-action: none;
+}
+.qp-minimap-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.qp-mm-edge {
+  stroke: var(--border-strong);
+  stroke-width: 0.5;
+  stroke-opacity: 0.6;
+}
+.qp-mm-node {
+  rx: 1;
+  opacity: 0.85;
+}
+.qp-mm-viewport {
+  fill: var(--accent-fade);
+  fill-opacity: 0.5;
+  stroke: var(--accent);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+/* --- Empty / error state --- */
+.qp-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+/* On mobile (<=900px) the inspector layout stacks vertically and its height
+   chain becomes content-driven (html/body/#app/.layout/.layout-main all go to
+   auto height). In that mode `.qp-root { height: 100% }` has no definite
+   percentage base to resolve against, so the root collapses to the toolbar and
+   the .qp-viewport canvas measures 0px tall — the plan never lays out and the
+   tab looks empty.
+   The timeline pane avoids this because style.css gives it an explicit
+   `min-height: 320px` floor. The query-plan pane doesn't pick that rule up:
+   ensureSkeleton() sets `className = "qp-root"`, replacing the `view-pane`
+   class the floor rule targets. So give the root its own matching floor here.
+   (Breakpoint matches the layout's stacking breakpoint and resizers.js's
+   MOBILE_QUERY.) */
+@media (max-width: 900px) {
+  .qp-root {
+    height: 100%;
+    min-height: 320px;
+  }
+}
+
+/* On narrow screens the pane is short; keep the toolbar compact and the
+   minimap from eating the canvas. Pan/pinch + tap-to-expand still work. */
+@media (max-width: 720px) {
+  .qp-minimap {
+    width: 120px;
+    height: 86px;
+  }
+  .qp-btn {
+    padding: 3px 8px;
+  }
+}

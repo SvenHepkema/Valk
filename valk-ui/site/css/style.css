@@ -1,0 +1,1741 @@
+/* ====================================================================== */
+/* Design tokens                                                          */
+/* ====================================================================== */
+
+:root {
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-2: #f4f4f5;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --text: #18181b;
+  --text-muted: #71717a;
+  --text-subtle: #a1a1aa;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-fade: #dbeafe;
+
+  /* Data colors — used ONLY for data, never for UI chrome */
+  --data-kernel: #2589cf;
+  --data-memcpy-htod: #2ca02c;
+  --data-memcpy-dtoh: #ff7f0e;
+  --data-memcpy-dtod: #f2f23a;
+  --data-memcpy-pinned: #d62728;
+  --data-memset: #e377c2;
+  --data-overhead: #eb34c9;
+  --data-op-project: #2ca02c;
+  --data-op-filter: #1f77b4;
+  --data-op-hashjoin: #d62728;
+  --data-op-groupby: #ffce00;
+
+  /* Status colors for the overview-page matrix */
+  --status-valid: #16a34a;
+  --status-incorrect: #dc2626;
+  --status-crashed: #ea580c;
+  --status-dep-crash: #2563eb;
+  --status-missing: #d4d4d8;
+
+  --font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+    "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Consolas, monospace;
+
+  --radius: 4px;
+  --radius-lg: 6px;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-family);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* SPA height chain: the router mounts each view inside #app. For the flex
+   layouts below (esp. the inspector) to fill the viewport, html/body/#app must
+   carry height. Without this, #app collapses to content height and flex
+   children like .layout get 0 height (timeline/roofline render into a 0px box). */
+html,
+body {
+  height: 100%;
+}
+#app {
+  height: 100%;
+  min-height: 0;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+}
+
+/* ====================================================================== */
+/* Unified topbar                                                         */
+/* ====================================================================== */
+/*
+   Single horizontal bar used on every page except the title page.
+   Layout (left to right):
+     [brand: logo + title/subtitle]  [nav links]  [right cluster: institutional logos]
+   On narrow screens the bar wraps; we don't fork into a hamburger menu.
+*/
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+.topbar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.topbar-brand:hover {
+  text-decoration: none;
+}
+.topbar-brand:hover .topbar-title {
+  color: var(--accent);
+}
+
+.topbar-logo {
+  max-height: 32px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.topbar-brand-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.topbar-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+
+.topbar-subtitle {
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.topbar-spinner {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  display: inline-block;
+  opacity: 0;
+  transition: opacity 0.15s;
+  flex-shrink: 0;
+}
+.topbar-spinner.active {
+  opacity: 1;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Nav cluster — pushed to the right via margin-left:auto so the institutional
+   logos can sit further out. */
+.topbar-nav {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  margin-left: auto;
+}
+
+.topbar-nav-link {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-muted);
+  padding: 4px 10px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+}
+.topbar-nav-link:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  text-decoration: none;
+}
+.topbar-nav-link.active {
+  color: var(--accent);
+  background: var(--accent-fade);
+  border-color: var(--accent-fade);
+}
+.topbar-nav-link.active:hover {
+  color: var(--accent-hover);
+  background: var(--accent-fade);
+}
+.topbar-nav-link.disabled {
+  color: var(--text-subtle);
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Institutional logos cluster on the far right. */
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.topbar-systems-logo {
+  max-height: 32px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+.topbar-eth-logo {
+  max-height: 32px;
+  padding: 4px 0;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+/* Shared field/select/button styling, used by the topbar AND by the
+   overview/inspector subbars (they all read as the same family of chrome). */
+.topbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.topbar-field-label {
+  color: var(--text-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.topbar-select {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 3px 6px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.topbar-select:hover {
+  border-color: var(--border-strong);
+}
+.topbar-select:focus {
+  outline: 2px solid var(--accent-fade);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+
+.topbar-button {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 3px 10px;
+  cursor: pointer;
+}
+.topbar-button:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
+.topbar-spacer {
+  flex: 1;
+}
+
+/* ====================================================================== */
+/* Inspector subbar                                                        */
+/* ====================================================================== */
+/*
+   The row of partition selectors that sits directly under the topbar on the
+   inspector page. Same visual family as the topbar (same surface, same
+   border treatment), but with no brand/nav cluster — just selectors.
+*/
+
+.subbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.subbar-spacer {
+  flex: 1;
+}
+
+/* ====================================================================== */
+/* Inspector page layout                                                  */
+/* ====================================================================== */
+
+.inspector-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+.layout {
+  flex: 1.6;
+  display: flex;
+  overflow: hidden;
+  min-height: 40vh;
+}
+
+.layout-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.layout-sidebar {
+  width: 380px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  min-width: 0;
+}
+
+.main-tabs,
+.sidebar-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  flex-shrink: 0;
+}
+
+.main-tab,
+.sidebar-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 6px 14px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+}
+.main-tab:hover,
+.sidebar-tab:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.main-tab.active,
+.sidebar-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: var(--surface);
+}
+
+.main-area {
+  flex: 1;
+  overflow: hidden;
+  position: relative;
+  min-height: 0;
+}
+.view-pane {
+  width: 100%;
+  height: 100%;
+}
+
+.sidebar-area {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+  min-height: 0;
+}
+.sidebar-panel {
+  height: 100%;
+}
+
+.table-area {
+  flex: 1;
+  overflow: auto;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  min-height: 0;
+}
+
+/* ====================================================================== */
+/* Timeline                                                               */
+/* ====================================================================== */
+
+.timeline {
+  width: 100%;
+  height: 100%;
+}
+
+/* ====================================================================== */
+/* Roofline & bandwidth-hist                                              */
+/* ====================================================================== */
+
+.roofline {
+  width: 100%;
+  height: 320px;
+}
+
+/* ====================================================================== */
+/* Inspector details panel                                                */
+/* ====================================================================== */
+
+.inspector-details {
+  font-size: 12px;
+}
+.details-box {
+  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+  padding: 10px 12px;
+}
+.details-box h3 {
+  margin: 0 0 4px 0;
+  font-size: 13px;
+}
+.details-sub {
+  color: var(--text-muted);
+  font-size: 11px;
+  margin-bottom: 10px;
+  font-family: var(--font-mono);
+}
+.details-props {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.property-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+.property-key {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  cursor: help;
+  border-bottom: 1px dotted transparent;
+}
+.property-key:hover {
+  border-bottom-color: var(--text-subtle);
+}
+.property-value {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: right;
+  word-break: break-word;
+}
+.details-counts {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+
+.empty-state {
+  color: var(--text-muted);
+  font-style: italic;
+  font-size: 12px;
+  padding: 12px;
+}
+
+/* ====================================================================== */
+/* Table view                                                             */
+/* ====================================================================== */
+
+.table-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.table-tabs {
+  display: flex;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.table-tab {
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 6px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+.table-tab:hover {
+  background: var(--surface);
+}
+.table-tab.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: var(--surface);
+}
+
+.table-editor-wrap {
+  border-bottom: 1px solid var(--border);
+  padding: 8px 12px;
+  background: var(--surface);
+  flex-shrink: 0;
+}
+
+.sql-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sql-editor-input {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  resize: vertical;
+  min-height: 50px;
+}
+.sql-editor-input:focus {
+  outline: 2px solid var(--accent-fade);
+  border-color: var(--accent);
+}
+.sql-editor-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sql-editor-run {
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: var(--radius);
+  padding: 4px 12px;
+  cursor: pointer;
+  font-weight: 500;
+}
+.sql-editor-run:hover {
+  background: var(--accent-hover);
+}
+.sql-editor-run:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.sql-editor-hint {
+  color: var(--text-subtle);
+  font-size: 11px;
+}
+.sql-editor-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  padding: 6px 8px;
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: pre-wrap;
+}
+
+.table-result {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+}
+.table-hint {
+  padding: 6px 12px;
+  color: var(--text-muted);
+  font-size: 11px;
+  border-bottom: 1px solid var(--border);
+  background: #fffbeb;
+}
+.table-empty {
+  padding: 16px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+/* ====================================================================== */
+/* Generic data-table styling                                             */
+/* ====================================================================== */
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+.data-table th {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+  text-align: left;
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  cursor: pointer;
+  user-select: none;
+  background-clip: padding-box;
+}
+.data-table th:hover {
+  background: var(--accent-fade);
+}
+.data-table th.annotated {
+  background: var(--accent-fade);
+  border-bottom-color: var(--accent);
+}
+.table-sort-arrow {
+  color: var(--accent);
+  font-size: 10px;
+}
+.table-annotation-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-left: 6px;
+  vertical-align: middle;
+}
+.data-table td {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--surface-2);
+  color: var(--text);
+}
+.data-table tbody tr:nth-child(even) td {
+  background: rgba(0, 0, 0, 0.012);
+}
+.data-table tbody tr.clickable {
+  cursor: pointer;
+}
+.data-table tbody tr.clickable:hover td {
+  background: var(--surface-2);
+}
+.data-table tbody tr.selected td {
+  background: var(--accent-fade) !important;
+  color: var(--text);
+  font-weight: 500;
+}
+.data-table tbody tr.highlighted td {
+  box-shadow: inset 3px 0 0 var(--data-kernel);
+}
+
+/* ====================================================================== */
+/* Tooltip                                                                */
+/* ====================================================================== */
+
+.tooltip {
+  background: #1f2937;
+  color: #f4f4f5;
+  font-size: 11px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  max-width: 320px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  z-index: 1000;
+  line-height: 1.5;
+}
+.tooltip-desc {
+  margin-bottom: 4px;
+}
+.tooltip-formula {
+  color: #cbd5e1;
+  font-size: 11px;
+  margin-bottom: 4px;
+}
+.tooltip-formula code {
+  background: rgba(255, 255, 255, 0.06);
+  padding: 1px 4px;
+  border-radius: 2px;
+}
+.tooltip-unit {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+.tooltip-source {
+  color: #94a3b8;
+  font-size: 10px;
+}
+
+/* ====================================================================== */
+/* Title page                                                              */
+/* ====================================================================== */
+/*
+   Standalone "first-impression" page. NO unified topbar — the brand IS the
+   page. Three sections stacked: a slim header for institutional logos, a
+   hero (big title + decorative geometric pattern + blurb), and the dataset
+   picker as a row of cards.
+*/
+
+.title-route {
+  height: 100%;
+  overflow: auto;
+}
+
+.title-page {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.title-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.title-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.title-logo {
+  max-height: 40px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.title-header-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Hero: big title + decorative pattern background. */
+.title-hero {
+  position: relative;
+  padding: 80px 28px 64px;
+  overflow: hidden;
+  background: linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Decorative SVG. Absolutely positioned to fill the hero behind the text;
+   currentColor is set on the wrapper so the SVG inherits a muted accent tone. */
+.title-hero-deco {
+  position: absolute;
+  inset: 0;
+  color: var(--accent);
+  pointer-events: none;
+  z-index: 0;
+}
+.title-hero-deco svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.title-hero-content {
+  position: relative;
+  z-index: 1;
+  max-width: 760px;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.title-name {
+  margin: 0;
+  font-size: 56px;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--text);
+  line-height: 1;
+}
+
+.title-tagline {
+  margin: 8px 0 18px 0;
+  font-size: 18px;
+  color: var(--text-muted);
+  letter-spacing: -0.01em;
+}
+
+.title-blurb {
+  margin: 0 auto;
+  max-width: 56ch;
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.6;
+}
+
+/* Picker section. */
+.title-picker {
+  padding: 36px 28px 24px;
+  max-width: 1100px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.title-picker-heading {
+  margin: 0 0 16px 0;
+  font-size: 14px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.title-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.title-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 18px 18px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  text-decoration: none;
+  transition: transform 0.12s ease, border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+.title-card:hover {
+  text-decoration: none;
+  border-color: var(--accent);
+  box-shadow: 0 4px 16px rgba(37, 99, 235, 0.08);
+  transform: translateY(-1px);
+}
+
+.title-card-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  background: var(--accent-fade);
+  border-radius: var(--radius);
+  padding: 2px 6px;
+  font-weight: 600;
+}
+
+.title-card-name {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  padding-right: 60px; /* space for the badge */
+}
+
+.title-card-date {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-subtle);
+}
+
+.title-card-desc {
+  margin: 4px 0 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.title-card-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.title-card-stat {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border-radius: var(--radius);
+  padding: 2px 6px;
+}
+
+.title-card-configs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.title-card-config-chip {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1px 6px;
+}
+
+.title-footer {
+  padding: 20px 28px 32px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.title-footer a {
+  color: var(--text-muted);
+  margin: 0 6px;
+}
+.title-footer a:hover {
+  color: var(--accent);
+}
+
+/* ====================================================================== */
+/* Overview page (was: landing page)                                       */
+/* ====================================================================== */
+
+.overview-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+/* Sub-header strip — controls + dataset meta, sitting directly under the
+   unified topbar. Same visual family as the topbar so the chrome reads as
+   one coherent header. */
+.overview-subhead {
+  padding: 12px 28px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.overview-controls {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.overview-totals-field {
+  flex-direction: row;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.overview-totals-field input {
+  cursor: pointer;
+  margin: 0;
+}
+.overview-controls-spacer {
+  flex: 1;
+}
+.overview-dataset-meta {
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-family: var(--font-mono);
+}
+
+/* Promoted dataset description — larger and in body text color, not the tiny
+   muted meta line. */
+.overview-description {
+  margin: 6px 0 6px 0;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.5;
+  max-width: 70ch;
+}
+.overview-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.overview-link {
+  font-size: 12px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--accent);
+}
+.overview-link:hover {
+  text-decoration: none;
+  border-color: var(--accent);
+  background: var(--accent-fade);
+}
+
+.overview-matrix {
+  padding: 20px 28px;
+  flex: 1;
+  overflow: auto;
+}
+
+/* Per-config sections (stacked vertically). Each is a titled matrix. */
+.overview-config-section {
+  margin-bottom: 28px;
+}
+.overview-config-section:last-child {
+  margin-bottom: 0;
+}
+.overview-config-title {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.overview-config-ref-badge {
+  font-family: var(--font-family);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1px 6px;
+}
+.overview-config-name {
+  color: var(--text);
+}
+/* Short inline config description, right of the setup name. */
+.overview-config-desc {
+  font-family: var(--font-family);
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+/* Grand-total headline — pushed to the right of the title line, always shown
+   (independent of the show-totals margin cells). */
+.overview-config-total {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ====================================================================== */
+/* Matrix                                                                 */
+/* ====================================================================== */
+
+.matrix-wrap {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 14px;
+  display: inline-block;
+  max-width: 100%;
+}
+
+/* Horizontal-scroll surface for the grid. On wide desktop viewports the grid
+   fits and this never scrolls; on narrow/mobile viewports it scrolls sideways
+   while the SF column stays pinned (see .matrix-sf / .matrix-corner sticky). */
+.matrix-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+
+.matrix {
+  border-collapse: separate;
+  border-spacing: 2px;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  /* Fixed layout so every config's matrix has identical column geometry —
+     cells no longer grow to content, so columns line up across stacked
+     matrices. */
+  table-layout: fixed;
+}
+.matrix th {
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 500;
+  padding: 4px 6px;
+}
+.matrix th.matrix-corner {
+  text-align: left;
+}
+.matrix th.matrix-sf {
+  text-align: right;
+  width: 52px; /* fixed so query columns align across matrices */
+}
+.matrix th.matrix-corner {
+  width: 52px;
+}
+
+/* Sticky SF row-header column + corner, so the scale-factor labels stay
+   visible while scrolling the queries sideways. border-spacing leaves a 2px
+   gap beside the sticky cell; an opaque background (matching .matrix-wrap)
+   prevents scrolled cells from peeking through that gap. The corner needs a
+   higher z so it stays above both the sticky column and (if present) any
+   sticky header row. */
+.matrix th.matrix-sf,
+.matrix th.matrix-corner {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+}
+.matrix th.matrix-corner {
+  z-index: 3;
+}
+
+.matrix-cell {
+  position: relative;
+  width: 65px; /* fixed (table-layout: fixed) — content centers, never grows */
+  height: 36px;
+  padding: 2px 4px;
+  text-align: center;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid transparent;
+  overflow: hidden;
+}
+.matrix-icon {
+  display: block;
+  font-size: 9px;
+  color: rgba(0, 0, 0, 0.55);
+  line-height: 1;
+  position: absolute;
+  top: 3px;
+  right: 4px;
+}
+.matrix-value {
+  display: block;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.matrix-clickable {
+  cursor: pointer;
+}
+.matrix-clickable:hover {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.matrix-clickable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.status-valid {
+  /* background set inline via OKLCH based on intensity */
+}
+/* All non-valid, non-missing statuses collapse to "crashed": dark neutral with
+   a white ✗ icon for visibility. (Pure black avoided for accessibility.) */
+.status-crashed {
+  background: #27272a;
+  color: #fafafa;
+}
+.status-crashed .matrix-icon {
+  color: #fafafa;
+}
+.status-missing {
+  background: var(--status-missing);
+  color: var(--text-subtle);
+  cursor: not-allowed;
+}
+
+/* Aggregate (margin) cells: no status color, just emphasized text on the
+   surface, set off from the data grid. Not clickable. */
+.matrix-total-head {
+  text-align: center;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.matrix-agg {
+  background: var(--surface) !important;
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--border);
+}
+.matrix-agg-row th.matrix-agg {
+  text-align: right;
+  color: var(--text-muted);
+}
+.matrix-agg-grand {
+  background: var(--surface-2) !important;
+  border-color: var(--border-strong);
+}
+
+.matrix-legend {
+  margin-top: 10px;
+  display: flex;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+  flex-wrap: wrap;
+}
+.matrix-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius);
+}
+.matrix-legend-item .matrix-icon {
+  position: static;
+  font-size: 10px;
+}
+
+.matrix-error {
+  color: #991b1b;
+  background: #fef2f2;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid #fecaca;
+}
+
+/* ====================================================================== */
+/* Schema page                                                             */
+/* ====================================================================== */
+
+.schema-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.schema-subhead {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 28px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.schema-page-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+
+.schema-content {
+  margin: 24px auto;
+  padding: 0 20px;
+  width: 100%;
+}
+.schema-table {
+  margin-bottom: 28px;
+}
+.schema-table h2 {
+  font-size: 14px;
+  margin: 0 0 6px 0;
+  color: var(--text);
+}
+
+/* ====================================================================== */
+/* About page                                                              */
+/* ====================================================================== */
+
+.about-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.about-content {
+  max-width: 960px;
+  margin: 24px auto;
+  padding: 0 20px;
+  width: 100%;
+}
+.about-content h1 {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  margin: 0 0 12px 0;
+}
+.about-content p {
+  margin: 0 0 12px 0;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.about-large-logo {
+  height: 20vh;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+  margin-top: 16px;
+}
+
+/* ====================================================================== */
+/* Misc                                                                   */
+/* ====================================================================== */
+
+.fatal-error {
+  margin: 60px auto;
+  max-width: 600px;
+  padding: 20px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: var(--radius-lg);
+  color: #991b1b;
+}
+.fatal-error pre {
+  background: white;
+  padding: 12px;
+  border-radius: var(--radius);
+  overflow: auto;
+}
+
+.query-plan-stub {
+  padding: 40px;
+  color: var(--text-muted);
+}
+.query-plan-stub-inner {
+  max-width: 600px;
+}
+.query-plan-stub h3 {
+  margin-top: 0;
+}
+
+.kernel-agg {
+  height: 100%;
+  overflow: auto;
+}
+
+/* ====================================================================== */
+/* Mobile / narrow-screen layout                                          */
+/* ====================================================================== */
+
+@media (max-width: 900px) {
+  /* Let the page grow naturally and scroll normally */
+  html,
+  body,
+  #app {
+    height: auto;
+    min-height: 100%;
+    overflow: auto;
+  }
+
+  .inspector-page {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+
+  /* Stack timeline -> sidebar */
+  .layout {
+    flex-direction: column;
+    flex: initial;
+    overflow: visible;
+    min-height: 0;
+  }
+
+  /* Remove desktop split-pane constraints */
+  .layout-main,
+  .layout-sidebar,
+  .main-area,
+  .sidebar-area,
+  .table-area {
+    overflow: visible;
+    min-height: 0;
+  }
+
+  .layout-main {
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .layout-sidebar {
+    width: 100%;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* Give the timeline a reasonable mobile height */
+  .main-area {
+    height: 52vh;
+    min-height: 320px;
+    max-height: 700px;
+  }
+
+  /* Sidebar becomes content-sized */
+  .sidebar-area {
+    padding: 10px;
+  }
+
+  /* Table becomes a normal block below everything */
+  .table-area {
+    flex: initial;
+    height: auto;
+    overflow-x: auto;
+    overflow-y: visible;
+  }
+
+  /* Tables easier on phones */
+  .data-table {
+    font-size: 11px;
+  }
+  .data-table th,
+  .data-table td {
+    padding: 4px 6px;
+  }
+
+  /* Topbar wraps more cleanly; nav slides to a new row below the brand
+     when there isn't horizontal room. */
+  .topbar {
+    gap: 8px;
+    padding: 8px 12px;
+  }
+  .topbar-nav {
+    margin-left: 0;
+    flex-wrap: wrap;
+  }
+  .topbar-right {
+    margin-left: auto;
+  }
+  .subbar {
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  /* Overview: tighter gutters; the matrix itself scrolls sideways within its
+     wrap (.matrix-scroll), so the wrap can span the viewport width. */
+  .overview-subhead {
+    padding: 12px 14px;
+  }
+  .overview-matrix {
+    padding: 14px;
+  }
+  .matrix-wrap {
+    display: block;
+    padding: 10px;
+  }
+
+  /* Title page: dial down hero spacing. */
+  .title-hero {
+    padding: 48px 18px 36px;
+  }
+  .title-name {
+    font-size: 40px;
+  }
+  .title-tagline {
+    font-size: 16px;
+  }
+  .title-picker {
+    padding: 24px 18px 18px;
+  }
+  .title-header {
+    padding: 12px 18px;
+  }
+  .title-footer {
+    padding: 16px 18px 24px;
+  }
+
+  .main-area > .view-pane,
+  #view-timeline,
+  .timeline {
+    height: 100%;
+    min-height: 320px;
+  }
+}
+
+/* ====================================================================== */
+/* Resizers (desktop split-pane handles)                                  */
+/* ====================================================================== */
+
+.resizer {
+  flex-shrink: 0;
+  background: var(--border);
+  position: relative;
+  z-index: 5;
+  transition: background 0.12s;
+}
+.resizer:hover,
+.resizer.resizing {
+  background: var(--accent);
+}
+
+/* Vertical bar between main area and sidebar — drag left/right. */
+.resizer-col {
+  width: 4px;
+  cursor: col-resize;
+  align-self: stretch;
+}
+
+/* Horizontal bar between the layout and the table — drag up/down. */
+.resizer-row {
+  height: 4px;
+  cursor: row-resize;
+}
+
+/* Widen the hit target without widening the visible bar, via a pseudo-element
+   overlay that extends a few px past each edge. */
+.resizer-col::after {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+}
+.resizer-row::after {
+  content: "";
+  position: absolute;
+  inset: -4px 0;
+}
+
+/* While dragging, suppress text selection and force the cursor everywhere. */
+body.resizing-active {
+  user-select: none;
+  cursor: col-resize;
+}
+
+/* Keyboard focus affordance for the separators. */
+.resizer:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* On mobile the layout stacks; hide the handles entirely. */
+@media (max-width: 900px) {
+  .resizer {
+    display: none;
+  }
+}
+
+/* ====================================================================== */
+/* Query text                                                             */
+/* ====================================================================== */
+
+.query-view {
+  height: 100%;
+  min-height: 0;
+}
+
+.query-view-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 1rem;
+}
+
+.query-view-code {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  overflow: auto;
+  white-space: pre;
+  color: var(--text);
+}
+
+.query-view-code code.hljs {
+  background: transparent;
+  padding: 0;
+  font: inherit;
+}
+
+.query-view-status {
+  flex: 0 0 auto;
+  margin-top: 0.5rem;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+
+.query-view-attribution {
+  flex: 0 0 auto;
+  margin-top: 0.5rem;
+  color: var(--text-subtle);
+  font-size: 0.75rem;
+}
+.query-view-attribution a {
+  color: var(--text-muted);
+  border-bottom: 1px dotted var(--text-subtle);
+}
+.query-view-attribution a:hover {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  text-decoration: none;
+}
+
+/* =========================================================================
+   Inspector · Details panel — metric summary
+   Append to css/style.css. Uses the existing design tokens (--surface,
+   --border, --text, --text-muted, --accent, --font-mono, --status-*).
+   ========================================================================= */
+
+/* Collapse the metric-summary slot entirely when no metric is annotated. */
+.inspector-details .metric-stats:empty {
+  display: none;
+}
+
+/* Divider between the metric summary and the selection details below it. */
+.inspector-details .metric-stats:not(:empty) + .selection-details {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.metric-stats-box {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  padding: 10px 12px;
+}
+
+.metric-stats-box h3 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Metric name chip + unit. */
+.metric-stats-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.metric-stats-name code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+.metric-stats-unit {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* Section headers: "Unweighted", "Weighted on <code>", "Value counts", … */
+.metric-stats-section-label {
+  margin: 12px 0 4px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--border);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.metric-stats-section-label code {
+  font-family: var(--font-mono);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text);
+}
+
+/* Stat rows. Reuses .details-props / .property-row but tightens for density. */
+.metric-stats .details-props {
+  margin: 0;
+}
+.metric-stats .property-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 2px 0;
+  font-size: 12px;
+}
+.metric-stats .property-row:nth-child(even) {
+  background: color-mix(in srgb, var(--text) 3%, transparent);
+}
+.metric-stats .property-key {
+  color: var(--text-muted);
+}
+.metric-stats .property-value {
+  font-family: var(--font-mono);
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Per-value breakdown rows: the "key" is a data value that may be long. */
+.metric-stats .property-row.value-count .property-key {
+  font-family: var(--font-mono);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 70%;
+}
+
+/* Gray footnote (metric_weight tip / breakdown-hidden note). */
+.metric-stats-note {
+  margin-top: 10px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.metric-stats-note code {
+  font-family: var(--font-mono);
+}
+
+/* Geomean-N/A warning. */
+.metric-stats-warning {
+  margin: 4px 0 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--status-crashed, #ea580c);
+}
+.metric-stats-warning::before {
+  content: "⚠ ";
+}
+
+/* Inline error (failed stats query). */
+.metric-stats-error {
+  font-size: 12px;
+  color: var(--status-incorrect, #dc2626);
+}
