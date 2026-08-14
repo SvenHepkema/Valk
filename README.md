@@ -7,7 +7,7 @@ The dataset of the paper is stored in `./data`.
 Before you start, clone the repository and this branch:
 
 ```sh
-git clone -b vldb-2027-artifact git@github.com:SvenHepkema/Valk.git
+git clone -b arxiv-artifact git@github.com:SvenHepkema/Valk.git
 cd Valk
 ```
 
