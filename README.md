@@ -1,4 +1,4 @@
-This repository contains the artifacts and reproduction steps, for the paper 'Over the Memory Wall, Into the Instruction Wall: The New Bottleneck in GPU Data Processing'.
+This repository contains the artifacts and reproduction steps for [the paper 'Over the Memory Wall, Into the Instruction Wall: The New Bottleneck in GPU Data Processing'](https://arxiv.org/abs/2608.13696).
 
 The dataset of the paper is stored in `./data`. 
 
