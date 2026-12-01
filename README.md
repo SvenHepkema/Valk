@@ -27,6 +27,6 @@ pixi shell
 
 # Reproducing measurements
 
-To reproduce the paper's measurements, follow the benchmarking steps in [Maximus](https://gitlab.inf.ethz.ch/PUB-SYSTEMS/eth-dataprocessing/Maximus). 
+To reproduce the paper's measurements, follow the benchmarking steps in [Maximus](https://gitlab.inf.ethz.ch/PUB-SYSTEMS/eth-dataprocessing/Maximus/-/tree/b4d0fa2a96f059197411f1b73420d3aa3f8402a4) commit b4d0fa2a. 
 
 Then follow the steps in `valk-pipeline`.
