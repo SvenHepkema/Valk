@@ -2,7 +2,7 @@
 
 `paper/report.pdf` is a pdf that shows each figure in the paper for every measured scale factor and benchmark.
 
-`data.tar.zst` contains all of the data for all figures and tables in the paper.
+`data/` contains all of the data for all figures and tables in the paper.
 
 # Reproducing figures and tables
 
