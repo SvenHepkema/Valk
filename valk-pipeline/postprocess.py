@@ -26,7 +26,9 @@ nothing can drift.
 Metrics are declared, not hand-wired: each `Metric` bundles its polars
 expression with its documentation, so `schema.json` falls out of the very same
 objects the data is built from. Dependency staging is inferred from the
-expressions; `validate()` fails loudly on schema drift.
+expressions; `validate()` fails loudly on schema drift (duplicate or missing
+passthrough columns), but a metric whose source column is absent from this
+run's data is simply excluded from the output rather than failing the build.
 
 Run:
     python postprocess.py --source /path/to/datalake/processed --out ./postprocessed
@@ -57,7 +59,20 @@ SECTORS_PER_LSU_WRITEBACK = 4  # 128 bytes / 32
 # Coordinate columns. Retained on every postprocessed table (even transformed
 # ones) so the partitioner can filter by (gpu, sf, query). They are NOT part of
 # any table's documented schema; the partitioner drops them per partition.
-COORD_COLS = ("gpu", "sf", "query")
+# Coordinate columns, split by what they identify. BENCHMARK_COLS say which
+# benchmark point a row belongs to and are the grouping key for run selection;
+# RUN_COLS say which of that point's runs was selected. Both are retained on
+# every output table and excluded from the documented schema. Names absent from
+# a dataset are skipped, so `allocation_mode` stays listed for the datasets
+# that have it.
+BENCHMARK_COLS = ("gpu", "dataset", "sf", "query", "allocation_mode", "benchmark_set", "sm_clock_mhz")
+RUN_COLS = ("sample", "repetition")
+
+NSYS_KERNELS_TABLE = "nsys_kernels"
+NCU_KERNELS_TABLE = "ncu_kernels"
+NCU_ROOFLINE_KERNELS_TABLE = "ncu_roofline_kernels"
+KERNEL_KEYS = ("run_signature", "kernel_index", "kernel_name")
+NCU_KERNEL_TIME = "gpu__time_duration.sum"
 
 NCU_SOURCE = "ncu"
 NCU_RF_SOURCE = "ncu-no-clock-control"
@@ -167,22 +182,42 @@ def _topo_stages(metrics: list[Metric]) -> list[list[Metric]]:
     return stages
 
 
+def _available(metrics: list[Metric], source_cols: list[str], passthrough: tuple[str, ...]) -> list[Metric]:
+    """Drop metrics that reference a column missing from the source, directly
+    or transitively through another dropped metric. A missing source column is
+    not schema drift (validate() still fails loudly on that); it just means
+    the metric that depends on it is missing too."""
+    base = set(source_cols) | set(passthrough)
+    remaining = {m.name: m for m in metrics}
+    available: set[str] = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, m in list(remaining.items()):
+            if all(r in base or r in available for r in m.root_names()):
+                available.add(name)
+                del remaining[name]
+                changed = True
+    return [m for m in metrics if m.name in available]
+
+
 def apply(lf: pl.LazyFrame, t: TableTransform) -> pl.LazyFrame:
     if t.carry_all:
         return lf
     source_cols = lf.collect_schema().names()
-    metrics = _expand(t.metrics, source_cols)
+    metrics = _available(_expand(t.metrics, source_cols), source_cols, t.passthrough)
     for stage in _topo_stages(metrics):
         lf = lf.with_columns([m.build() for m in stage])
     outputs = _ordered_outputs(t, metrics)
     # Keep coords for downstream filtering; they are excluded from the schema.
-    coords = [c for c in COORD_COLS if c in source_cols and c not in outputs]
+    coords = [c for c in BENCHMARK_COLS + RUN_COLS if c in source_cols and c not in outputs]
     return lf.select(outputs + coords)
 
 
 def validate(t: TableTransform, source_cols: list[str]) -> None:
-    """Fail loudly on schema drift: unknown root columns, duplicate output
-    names, or passthrough columns missing from the source."""
+    """Fail loudly on schema drift: duplicate output names, or passthrough
+    columns missing from the source. Metrics whose root columns are missing
+    are not drift, they are just excluded from the output (see _available)."""
     if t.carry_all:
         for p in t.passthrough:
             if p not in source_cols:
@@ -193,11 +228,6 @@ def validate(t: TableTransform, source_cols: list[str]) -> None:
     dupes = sorted({n for n in names if names.count(n) > 1})
     if dupes:
         raise ValueError(f"{t.name}: duplicate output columns {dupes}")
-    known = set(source_cols) | set(names) | set(t.passthrough)
-    for m in metrics:
-        missing = [r for r in m.root_names() if r not in known]
-        if missing:
-            raise ValueError(f"{t.name}.{m.name}: unknown source columns {missing}")
     for p in t.passthrough:
         if p not in source_cols:
             raise ValueError(f"{t.name}: passthrough '{p}' not in source")
@@ -206,7 +236,7 @@ def validate(t: TableTransform, source_cols: list[str]) -> None:
 def schema_of(t: TableTransform, source_cols: list[str]) -> dict[str, dict]:
     if t.carry_all:
         return {c: {"description": "", "formula": "", "unit": "", "source": ""} for c in source_cols}
-    metrics = _expand(t.metrics, source_cols)
+    metrics = _available(_expand(t.metrics, source_cols), source_cols, t.passthrough)
     docs: dict[str, dict] = {
         p: {"description": "", "formula": "", "unit": "", "source": ""} for p in t.passthrough
     }
@@ -259,13 +289,29 @@ def _l1_unified(suffix: str = "") -> pl.Expr:
     given counter suffix ("", ".per_second", ".peak_sustained")."""
     return pl.coalesce(
         f"l1tex__lsu_writeback_active_mem_lg.sum{suffix}",
-        f"l1tex__lsu_writeback_active_mem_lgds.sum{suffix}",
+        #f"l1tex__lsu_writeback_active_mem_lgds.sum{suffix}",
     )
 
 
 def weighted_geometric_mean(value: str, weight: str) -> pl.Expr:
-    """exp( sum(w * ln(value)) / sum(w) ) — for use inside a group_by().agg()."""
-    return ((pl.col(weight) * pl.col(value).log()).sum() / pl.col(weight).sum()).exp()
+    """exp( sum(w * ln(value)) / sum(w) ) — for use inside a group_by().agg().
+    Null when `value` is entirely null (the source column was missing this
+    run): `.sum()` otherwise silently skips the nulls and the null/null
+    division would collapse to a bogus exp(0) == 1.0 instead of "unknown"."""
+    return pl.when(pl.col(value).is_null().all()).then(None).otherwise(
+        ((pl.col(weight) * pl.col(value).log()).sum() / pl.col(weight).sum()).exp()
+    )
+
+
+def _with_missing_as_null(lf: pl.LazyFrame, needed: list[str]) -> pl.LazyFrame:
+    """Add any of `needed` absent from `lf` as an all-null column, so an
+    expression referencing it degrades to null instead of failing to resolve
+    when this run's profiling data doesn't include it."""
+    present = set(lf.collect_schema().names())
+    missing = [c for c in needed if c not in present]
+    if not missing:
+        return lf
+    return lf.with_columns([pl.lit(None).alias(c) for c in missing])
 
 
 def compute_roofline_peaks(kernels: pl.LazyFrame) -> pl.DataFrame:
@@ -273,6 +319,19 @@ def compute_roofline_peaks(kernels: pl.LazyFrame) -> pl.DataFrame:
     peak components, collapsed by a weighted geometric mean over the GPU
     (weighted by SM cycles). One row per gpu."""
     WEIGHT = "sm__cycles_elapsed.sum" # TODO Change this to roofline cycles
+    kernels = _with_missing_as_null(
+        kernels,
+        [
+            WEIGHT,
+            "sm__cycles_elapsed.sum.per_second_roofline",
+            "dram__sectors.sum.peak_sustained_roofline",
+            "dram__cycles_elapsed.avg.per_second_roofline",
+            "lts__lts2xbar_cycles_active.sum.peak_sustained_roofline",
+            "lts__cycles_elapsed.avg.per_second_roofline",
+            "l1tex__lsu_writeback_active_mem_lg.sum.peak_sustained_roofline",
+            "l1tex__cycles_elapsed.avg.per_second_roofline",
+        ],
+    )
     return (
         kernels.with_columns(
             (pl.col("sm__cycles_elapsed.sum.per_second_roofline") * SMSP_PER_SM).alias("_peak_ops"),
@@ -423,7 +482,7 @@ def _stall_pct_family() -> MetricFamily:
 
 KERNELS = TableTransform(
     name="kernels",
-    source="kernels",
+    source=NSYS_KERNELS_TABLE,
     order=(
         "operator_id",
         "operator_type",
@@ -442,6 +501,10 @@ KERNELS = TableTransform(
         "total_memory_amplification",
         "read_memory_amplification",
         "write_memory_amplification",
+        "rf_inst_count",
+        "rf_dram_sectors",
+        "rf_sm_clock_hz",
+        "rf_max_ipc_per_sm",
         "rf_intensity_dram",
         "rf_intensity_l2",
         "rf_intensity_l1",
@@ -636,6 +699,22 @@ KERNELS = TableTransform(
             source=NCU_SOURCE,
         ),
         Metric(
+            name="l1_sectors_hit",
+            expr=pl.col("l1tex__t_sectors_lookup_hit.sum"),
+            description="L1 sector lookups that hit.",
+            unit="%",
+            round_to=2,
+            source=NCU_SOURCE,
+        ),
+        Metric(
+            name="l1_sectors_miss",
+            expr=pl.col("l1tex__t_sectors_lookup_miss.sum"),
+            description="L1 sector lookups that hit.",
+            unit="%",
+            round_to=2,
+            source=NCU_SOURCE,
+        ),
+        Metric(
             name="l2_bytes",
             expr=pl.col("lts__t_bytes.sum"),
             description="Bytes transferred through L2.",
@@ -654,6 +733,22 @@ KERNELS = TableTransform(
             name="l2_sector_hit_pct",
             expr=pl.col("lts__t_sector_hit_rate.ratio") * 100,
             description="L2 sector hit rate.",
+            unit="%",
+            round_to=2,
+            source=NCU_SOURCE,
+        ),
+        Metric(
+            name="l2_sectors_hit",
+            expr=pl.col("lts__t_sectors_lookup_hit.sum"),
+            description="L2 sector lookups that hit.",
+            unit="%",
+            round_to=2,
+            source=NCU_SOURCE,
+        ),
+        Metric(
+            name="l2_sectors_miss",
+            expr=pl.col("lts__t_sectors_lookup_miss.sum"),
+            description="L2 sector lookups that hit.",
             unit="%",
             round_to=2,
             source=NCU_SOURCE,
@@ -849,6 +944,43 @@ KERNELS = TableTransform(
             description="",
             source=NCU_SOURCE,
         ),
+        # --- roofline: raw counters -----------------------------------------
+        # The ncu_roofline capture's own counts, kept raw rather than only as
+        # the ratios below, so a consumer can weight by work or rebuild the
+        # roofline ridge for a run whose clocks were swept. The unsuffixed
+        # `inst_count` / `launch_*` metrics come from the plain ncu capture,
+        # which a roofline-only run does not have.
+        Metric(
+            name="rf_inst_count",
+            expr=pl.col("sm__inst_executed.sum_roofline"),
+            description="Total instructions executed across the SM.",
+            unit="instructions",
+            source=NCU_RF_SOURCE,
+        ),
+        Metric(
+            name="rf_dram_sectors",
+            expr=pl.col("dram__sectors.sum_roofline"),
+            description="Total sectors transferred to and from DRAM.",
+            unit="sectors",
+            source=NCU_RF_SOURCE,
+        ),
+        Metric(
+            name="rf_sm_clock_hz",
+            expr=pl.col("sm__cycles_elapsed.avg.per_second_roofline"),
+            description=(
+                "SM clock the kernel actually ran at. Neither GPU reaches the "
+                "clock it is locked to, so this is not sm_clock_mhz."
+            ),
+            unit="Hz",
+            source=NCU_RF_SOURCE,
+        ),
+        Metric(
+            name="rf_max_ipc_per_sm",
+            expr=pl.col("device__attribute_max_ipc_per_multiprocessor_roofline"),
+            description="Instructions an SM can issue per cycle.",
+            unit="inst/cycle",
+            source=NCU_RF_SOURCE,
+        ),
         # --- roofline: per-kernel intensities, performance, achieved BW ------
         Metric(
             name="rf_intensity_dram",
@@ -977,11 +1109,17 @@ BASE_TRANSFORMS: tuple[TableTransform, ...] = (
 # stats) is renamed to `operator_stats` so it does not collide with the website
 # `operators` output assembled from nsys_operators above.
 COPY_TABLES: dict[str, str] = {
-    "queries": "queries",
     "nsys_operators": "nsys_operators",
     "operators": "operator_stats",
+}
+
+# Tables with no run coordinates at all, forwarded byte for byte.
+VERBATIM_TABLES: dict[str, str] = {
     "system": "system",
 }
+
+# Tables whose `profiler` column must be narrowed to the selected nsys run.
+PROFILER_SCOPED_TABLES = frozenset({"operators"})
 
 
 # --------------------------------------------------------------------------
@@ -1001,6 +1139,188 @@ def _write_json(path: str, obj) -> None:
 
 
 # --------------------------------------------------------------------------
+# Run selection
+#
+# The combined dataset keeps every run; the postprocessed dataset forwards one
+# run per benchmark point. The nsys run is the one closest to the median
+# executor time, restricted to runs whose `run_signature` has at least one ncu
+# counterpart so that selecting a run never strands the ncu metrics. Each ncu
+# variant then contributes the run closest to the median sum of its kernel
+# durations, among the runs sharing the selected run's signature.
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class NCUVariant:
+    table: str
+    sample_col: str
+    repetition_col: str
+    time_col: str
+    profiler: str
+
+
+NCU_VARIANTS: tuple[NCUVariant, ...] = (
+    NCUVariant(NCU_KERNELS_TABLE, "ncu_sample", "ncu_repetition", NCU_KERNEL_TIME, "ncu"),
+    NCUVariant(
+        NCU_ROOFLINE_KERNELS_TABLE,
+        "ncu_sample_roofline",
+        "ncu_repetition_roofline",
+        f"{NCU_KERNEL_TIME}_roofline",
+        "ncu_roofline",
+    ),
+)
+
+
+@dataclass(frozen=True)
+class Selection:
+    benchmark: list[str]
+    kernels: pl.LazyFrame
+    runs: pl.DataFrame
+    marks: pl.DataFrame
+
+
+def _present(columns: list[str], names) -> list[str]:
+    return [c for c in names if c in columns]
+
+
+def _closest_to_median(runs: pl.DataFrame, group: list[str], value: str, tie: list[str]) -> pl.DataFrame:
+    """Pick, per group, the run whose `value` is closest to the group median.
+    Never averages: the result is always one of the input rows, with `tie`
+    breaking equidistant candidates deterministically."""
+    distance = (pl.col(value) - pl.col(value).median().over(group)).abs()
+    return (
+        runs.with_columns(distance.alias("_distance"))
+        .group_by(group)
+        .agg(pl.all().sort_by(["_distance"] + tie).first())
+        .drop("_distance")
+    )
+
+
+def _nsys_runs(nsys: pl.LazyFrame, benchmark: list[str]) -> pl.DataFrame:
+    return (
+        nsys.group_by(benchmark + list(RUN_COLS))
+        .agg(pl.col("run_signature").first(), pl.col("executor_time_ns").first())
+        .collect()
+    )
+
+
+def _ncu_runs(kernels: pl.LazyFrame, benchmark: list[str], variant: NCUVariant) -> pl.DataFrame:
+    columns = kernels.collect_schema().names()
+    missing = [c for c in (variant.sample_col, variant.repetition_col, variant.time_col) if c not in columns]
+    if missing:
+        raise ValueError(f"{variant.table}: cannot select a run, missing {missing}")
+
+    return (
+        kernels.group_by(benchmark + [variant.sample_col])
+        .agg(
+            pl.col("run_signature").first(),
+            pl.col(variant.repetition_col).first(),
+            pl.col(variant.time_col).sum().alias("_kernel_time"),
+        )
+        .collect()
+    )
+
+
+def _join_kernels(left: pl.LazyFrame, right: pl.LazyFrame) -> pl.LazyFrame:
+    left_columns = left.collect_schema().names()
+    shared = [c for c in right.collect_schema().names() if c in left_columns and c not in KERNEL_KEYS]
+    return left.join(right.drop(shared), on=list(KERNEL_KEYS), how="left")
+
+
+def _marks(runs: pl.DataFrame, benchmark: list[str], profiler: str) -> pl.DataFrame:
+    return runs.select(benchmark + list(RUN_COLS)).with_columns(pl.lit(profiler).alias("profiler"))
+
+
+def select_runs(source_root: str) -> Selection:
+    nsys = pl.scan_parquet(_source_path(source_root, NSYS_KERNELS_TABLE))
+    benchmark = _present(nsys.collect_schema().names(), BENCHMARK_COLS)
+    runs = _nsys_runs(nsys, benchmark)
+
+    available = []
+    for variant in NCU_VARIANTS:
+        path = _source_path(source_root, variant.table)
+        if os.path.exists(path):
+            available.append((variant, pl.scan_parquet(path)))
+
+    variant_runs = [(variant, kernels, _ncu_runs(kernels, benchmark, variant)) for variant, kernels in available]
+
+    counterparts = [
+        pl.col("run_signature").is_in(variant_run["run_signature"].unique().implode())
+        for _, _, variant_run in variant_runs
+    ]
+    priority = pl.sum_horizontal(counterparts) if counterparts else pl.lit(0)
+    candidates = runs.with_columns(priority.alias("_priority"))
+    candidates = candidates.filter(pl.col("_priority") == pl.col("_priority").max().over(benchmark)).drop("_priority")
+
+    selected = _closest_to_median(candidates, benchmark, "executor_time_ns", list(RUN_COLS))
+
+    kernels = nsys.join(
+        selected.select(["run_signature"] + list(RUN_COLS)).lazy(),
+        on=["run_signature"] + list(RUN_COLS),
+        how="semi",
+    )
+    marks = [_marks(selected, benchmark, "nsys")]
+
+    for variant, variant_kernels, variant_run in variant_runs:
+        matching = variant_run.join(selected.select("run_signature"), on="run_signature", how="semi")
+        if matching.height == 0:
+            continue
+
+        chosen = _closest_to_median(matching, ["run_signature"], "_kernel_time", [variant.sample_col])
+        kernels = _join_kernels(
+            kernels,
+            variant_kernels.join(
+                chosen.select(["run_signature", variant.sample_col]).lazy(),
+                on=["run_signature", variant.sample_col],
+                how="semi",
+            ),
+        )
+        marks.append(
+            _marks(
+                chosen.rename({variant.sample_col: "sample", variant.repetition_col: "repetition"}),
+                benchmark,
+                variant.profiler,
+            )
+        )
+
+    return Selection(
+        benchmark=benchmark,
+        kernels=kernels,
+        runs=selected,
+        marks=pl.concat(marks, how="diagonal_relaxed"),
+    )
+
+
+def filter_to_runs(lf: pl.LazyFrame, selection: Selection, profiler: str | None) -> pl.LazyFrame:
+    schema = lf.collect_schema()
+    columns = schema.names()
+
+    if profiler is not None and "profiler" in columns:
+        lf = lf.filter(pl.col("profiler") == profiler)
+
+    keys = _present(columns, selection.benchmark) + _present(columns, RUN_COLS)
+    if not keys:
+        return lf
+
+    runs = selection.runs.select(keys).with_columns([pl.col(c).cast(schema[c]) for c in keys])
+    return lf.join(runs.lazy(), on=keys, how="semi", nulls_equal=True)
+
+
+def flag_used_runs(lf: pl.LazyFrame, selection: Selection) -> pl.LazyFrame:
+    schema = lf.collect_schema()
+    keys = _present(schema.names(), selection.benchmark) + _present(schema.names(), RUN_COLS) + ["profiler"]
+    marks = (
+        selection.marks.select(keys)
+        .unique()
+        .with_columns([pl.col(c).cast(schema[c]) for c in keys])
+        .with_columns(pl.lit(True).alias("used_in_kernels"))
+    )
+    return lf.join(marks.lazy(), on=keys, how="left", nulls_equal=True).with_columns(
+        pl.col("used_in_kernels").fill_null(False)
+    )
+
+
+# --------------------------------------------------------------------------
 # Main
 # --------------------------------------------------------------------------
 
@@ -1010,22 +1330,33 @@ def main(argv=None) -> int:
         description="Valk postprocessing: datalake -> postprocessed parquet."
     )
     ap.add_argument(
-        "--source", required=True, help="Source datalake root (<table>.parquet files)."
+        "combined_dir",
+        type=str,
+        help="directory produced by combine.py",
     )
     ap.add_argument(
-        "--out", default="./postprocessed", help="Output root (default ./postprocessed)."
+        "output_dir",
+        type=str,
+        help="directory to write the combined parquet files to",
     )
     args = ap.parse_args(argv)
 
-    source_root = args.source
-    out_root = args.out
+    source_root = args.combined_dir
+    out_root = args.output_dir
 
     if not os.path.isdir(source_root):
-        print(f"ERROR: --source is not a directory: {source_root}", file=sys.stderr)
+        print(f"ERROR: source is not a directory: {source_root}", file=sys.stderr)
         return 2
     os.makedirs(out_root, exist_ok=True)
 
+    for table in (NSYS_KERNELS_TABLE, "queries"):
+        if not os.path.exists(_source_path(source_root, table)):
+            print(f"ERROR: source table not found: {_source_path(source_root, table)}", file=sys.stderr)
+            return 1
+
     schema: dict[str, dict] = {}
+    selection = select_runs(source_root)
+    print(f"  [ok] selected {selection.runs.height} runs, one per benchmark point")
 
     # Base output tables (transformed or carried through, all documented).
     for t in BASE_TRANSFORMS:
@@ -1035,21 +1366,42 @@ def main(argv=None) -> int:
             return 1
         dst = _source_path(out_root, t.name)
 
-        if t.carry_all:
-            shutil.copyfile(src, dst)
-            cols = list(pl.read_parquet_schema(src).keys())
+        if t.name == KERNELS.name:
+            lf = selection.kernels
         else:
-            lf = pl.scan_parquet(src)
-            cols = lf.collect_schema().names()
-            validate(t, cols)
+            lf = filter_to_runs(
+                pl.scan_parquet(src), selection, "nsys" if t.source in PROFILER_SCOPED_TABLES else None
+            )
+
+        cols = lf.collect_schema().names()
+        if t.carry_all:
             # Whole-table collect: this is a monthly batch, not a hot path.
+            lf.collect().write_parquet(dst)
+        else:
+            validate(t, cols)
             apply(lf, t).collect().write_parquet(dst)
 
         schema[t.name] = schema_of(t, cols)
         print(f"  [ok] {t.name:<16} <- {t.source}.parquet ({len(schema[t.name])} cols)")
 
-    # Plan/timing support tables, copied verbatim (no schema).
+    # Plan/timing support tables, narrowed to the selected runs (no schema).
     for src_table, out_name in COPY_TABLES.items():
+        src = _source_path(source_root, src_table)
+        if not os.path.exists(src):
+            print(f"ERROR: source table not found: {src}", file=sys.stderr)
+            return 1
+        lf = filter_to_runs(
+            pl.scan_parquet(src), selection, "nsys" if src_table in PROFILER_SCOPED_TABLES else None
+        )
+        lf.collect().write_parquet(_source_path(out_root, out_name))
+        print(f"  [ok] {out_name:<16} <- {src_table}.parquet (selected runs)")
+
+    # Every run of every profiler, flagged with whether it fed the kernels table.
+    queries = flag_used_runs(pl.scan_parquet(_source_path(source_root, "queries")), selection).collect()
+    queries.write_parquet(_source_path(out_root, "queries"))
+    print(f"  [ok] {'queries':<16} <- queries.parquet (all runs, {queries['used_in_kernels'].sum()} flagged)")
+
+    for src_table, out_name in VERBATIM_TABLES.items():
         src = _source_path(source_root, src_table)
         if not os.path.exists(src):
             print(f"ERROR: source table not found: {src}", file=sys.stderr)
@@ -1058,7 +1410,7 @@ def main(argv=None) -> int:
         print(f"  [copy] {out_name:<16} <- {src_table}.parquet")
 
     # Per-GPU roofline peaks.
-    peaks = compute_roofline_peaks(pl.scan_parquet(_source_path(source_root, "kernels")))
+    peaks = compute_roofline_peaks(selection.kernels)
     peaks.write_parquet(os.path.join(out_root, "roofline_peaks.parquet"))
     print(f"  [ok] roofline_peaks   ({peaks.height} gpus)")
 

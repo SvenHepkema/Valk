@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
+from matplotlib.path import Path
 from matplotlib.lines import Line2D
 from matplotlib.colors import ListedColormap, Normalize, LogNorm
 from matplotlib.cm import ScalarMappable
@@ -919,6 +920,7 @@ class GraphAxDefinition(_BaseAxDefinition):
         data: list[XYData],
         use_x_as_ticks: bool = False,
         marker: str | None = None,
+        marker_size: float | None = None,
         colors: list[str] | str | None = None,
         linewidths: list[float] | float | None = None,
         linestyles: list[str] | str | None = None,
@@ -936,6 +938,7 @@ class GraphAxDefinition(_BaseAxDefinition):
                 series.y_values(),
                 label=series.label,
                 marker=marker,
+                markersize=marker_size,
                 color=colors[i],
                 linewidth=linewidths[i],
                 linestyle=linestyles[i],
@@ -1327,6 +1330,33 @@ class GraphAxDefinition(_BaseAxDefinition):
 
         return label_info
 
+    def _clip_under_roofline(
+        self,
+        artist: Any,
+        peak_operations_per_second: float,
+        peak_bw: float,
+    ) -> None:
+        """Clip an artist to the region at or below the roofline.
+
+        A hexagon is wider than the bin it stands for, so the ones resting
+        against the ceiling or the bandwidth diagonal paint a fringe across a
+        boundary no kernel can be on the far side of. Clipping cuts that
+        fringe off at the line, which keeps the heatmap's edge honest however
+        fine the grid is.
+        """
+        x_min, x_max = self.ax.get_xlim()
+        y_min, y_max = self.ax.get_ylim()
+
+        # Sampled rather than drawn corner to corner, so that clamping to the
+        # axes box stays exact where the roofline leaves it.
+        xs = np.logspace(np.log10(x_min), np.log10(x_max), 200)
+        ys = np.clip(
+            np.minimum(peak_bw * xs, peak_operations_per_second), y_min, y_max
+        )
+
+        verts = [(x_min, y_min), *zip(xs, ys), (x_max, y_min), (x_min, y_min)]
+        artist.set_clip_path(Path(verts), self.ax.transData)
+
     def _finalize_roofline(
         self,
         label_info: list[tuple[str, float, float, str]],
@@ -1511,6 +1541,8 @@ class GraphAxDefinition(_BaseAxDefinition):
         colorbar: bool = True,
         colorbar_label: str | None = None,
         bandwidth_legend: bool = False,
+        rasterized: bool = True,
+        clip_to_roofline: bool = True,
     ) -> "GraphAxDefinition":
         # hexbin only bins in "log" (any base) or "linear"; the axis-tick base
         # is handled separately via set_xscale/set_yscale.
@@ -1556,6 +1588,19 @@ class GraphAxDefinition(_BaseAxDefinition):
             )
             default_clabel = "kernels per bin"
 
+        # Exposed so callers can share one colour scale across several panels
+        # (rescale every hexbin's clim, then draw a single shared colorbar).
+        self.last_hexbin = hb
+
+        # The hexagons are rasterized, the rooflines and labels around them
+        # stay vector. hexbin offsets its polygons through an
+        # AffineDeltaTransform, whose output the PDF backend's marker culling
+        # (matplotlib 3.11) mistakes for canvas coordinates: it then drops
+        # every hexagon that falls outside the page box, silently emptying
+        # most of a small panel. Agg does not cull, so this only ever showed
+        # up in the PDFs.
+        hb.set_rasterized(rasterized)
+
         if colorbar:
             cb = self.ax.get_figure().colorbar(
                 hb, ax=self.ax, pad=0.02, fraction=0.046
@@ -1564,6 +1609,14 @@ class GraphAxDefinition(_BaseAxDefinition):
             cb.ax.tick_params(labelsize=6)
 
         self._finalize_roofline(label_info, bandwidth_legend)
+
+        # After _finalize_roofline: the clip region is read off the axes
+        # limits, which only _apply_config pins down.
+        if clip_to_roofline:
+            self._clip_under_roofline(
+                hb, peak_operations_per_second, peak_dram_bandwidth
+            )
+
         return self
 
     def draw_heatmap(
@@ -1575,6 +1628,7 @@ class GraphAxDefinition(_BaseAxDefinition):
         color_limits: tuple[float, float] | None = None,
         colorbar: bool = True,
         colorbar_label: str | None = None,
+        rasterized: bool = True,
     ) -> "GraphAxDefinition":
         # hexbin only bins in "log" (any base) or "linear"; the axis-tick base
         # is handled separately via set_xscale/set_yscale.
@@ -1618,6 +1672,9 @@ class GraphAxDefinition(_BaseAxDefinition):
         # Exposed so callers can share one colour scale across several panels
         # (rescale every hexbin's clim, then draw a single shared colorbar).
         self.last_hexbin = hb
+
+        # See draw_heatmap_roofline: vector hexagons are culled by the PDF backend.
+        hb.set_rasterized(rasterized)
 
         if colorbar:
             cb = self.ax.get_figure().colorbar(

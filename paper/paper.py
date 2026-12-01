@@ -15,7 +15,6 @@ import paper_data
 import numpy as np
 
 DEFAULT_GRAPH_TYPE = grapher.GraphType.PDF
-DEFAULT_SF = 30
 DEFAULT_GPUS = ["l4", "gh200"]
 
 
@@ -27,6 +26,7 @@ KERNEL_SHORT_NAME_MAP: dict[str, str] = {
 }
 
 _WIDE_STYLE_AND_FIT = grapher.LatexStyle(full_width=True, fit_width=True)
+_WIDE_STYLE = grapher.LatexStyle(full_width=True, fit_width=False)
 
 
 def output_table(
@@ -59,6 +59,38 @@ def _fmt_ratio(v: float) -> str:
     return rf"\textbf{{{v:.1f}$\times$}}"
 
 
+_ALL_DATASETS: list[tuple[str, str, Callable[[int], str]]] = [
+    ("tpch", "TPC-H", lambda sf: f"SF{sf}"),
+    ("ssb", "SSB", lambda sf: f"SF{sf}"),
+    ("clickbench", "ClickBench", lambda sf: ""),
+    ("h2o", "H2O", lambda sf: f"{sf // 1_000_000}M"),
+]
+
+
+def headline_dataset_scales(args: argparse.Namespace) -> list[tuple[str, int | None]]:
+    return [
+        (dataset, paper_data.get_highest_common_sf(args.input_dir, dataset, DEFAULT_GPUS))
+        for dataset, _, _ in _ALL_DATASETS
+    ]
+
+
+def dataset_scale_selection(dataset_scales: list[tuple[str, int | None]]) -> pl.Expr:
+    return pl.any_horizontal(
+        [
+            (pl.col("dataset") == dataset) & pl.col("sf").eq_missing(sf)
+            for dataset, sf in dataset_scales
+        ]
+    )
+
+
+def all_common_dataset_scales(args: argparse.Namespace) -> list[tuple[str, int | None]]:
+    return [
+        (dataset, sf)
+        for dataset, _, _ in _ALL_DATASETS
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS)
+    ]
+
+
 def speedup_table(args: argparse.Namespace) -> None:
     base_gpu = DEFAULT_GPUS[0]
     target_gpu = DEFAULT_GPUS[-1]
@@ -71,29 +103,22 @@ def speedup_table(args: argparse.Namespace) -> None:
     # same units as the hardware table: this table's first two rows are that
     # table's last two, so they must not disagree.
 
-    sfs = [1, 3, 10, 30, 100]
-    kernel_ms = (
-        paper_data.get_queries(args.input_dir)
-        .filter(pl.col("gpu").is_in(DEFAULT_GPUS) & pl.col("sf").is_in(sfs))
-        .group_by("gpu", "sf")
-        .agg((pl.col("sum_kernels_nsys_time_s").sum() * 1000).alias("ms"))
-        .collect()
-    )
+    kernel_ms = paper_data.get_kernel_time_by_dataset(args.input_dir).collect()
     ms = {
-        (row["gpu"], row["sf"]): row["ms"] for row in kernel_ms.iter_rows(named=True)
+        (row["gpu"], row["dataset"], row["sf"]): row["ms"]
+        for row in kernel_ms.iter_rows(named=True)
     }
 
     na = "-"
 
-    # (row label, base value, target value, decimals, ratio = target/base?). A
-    # None base renders as NA in the L4 and Ratio columns (e.g. SF 100).
-    rows: list[tuple[str, float | None, float, int, bool]] = [
+    rows: list[tuple[str, float | None, float | None, int, bool, str]] = [
         (
             r"Instr.\ throughput (G inst./s)",
             base_rf.ops_gips,
             target_rf.ops_gips,
             0,
             True,
+            "peaks",
         ),
         (
             r"Mem. bandwidth (GB/s)",
@@ -101,24 +126,45 @@ def speedup_table(args: argparse.Namespace) -> None:
             target_rf.bw_gb_s,
             0,
             True,
+            "peaks",
         ),
     ]
-    for sf in sfs:
-        rows.append(
-            (
-                rf"TPC-H SF{sf} $\sum$ kernel (ms)",
-                ms.get((base_gpu, sf)),
-                ms[(target_gpu, sf)],
-                0,
-                False,
-            )
+    # Every scale either GPU completed, so a scale only one of them reached
+    # still gets a row, with a dash in the other column.
+    scales_by_dataset = {
+        dataset: sorted(
+            kernel_ms.filter(
+                (pl.col("dataset") == dataset)
+                & pl.col("gpu").is_in([base_gpu, target_gpu])
+            )["sf"]
+            .unique()
+            .to_list(),
+            key=lambda sf: (sf is None, sf),
         )
+        for dataset, _, _ in _ALL_DATASETS
+    }
+    for dataset, display, label_fn in _ALL_DATASETS:
+        for scale in scales_by_dataset[dataset]:
+            label = label_fn(scale) if scale is not None else ""
+            row_label = rf"{display} {label} $\sum$ kernel (ms)" if label else rf"{display} $\sum$ kernel (ms)"
+            rows.append(
+                (
+                    row_label,
+                    ms.get((base_gpu, dataset, scale)),
+                    ms.get((target_gpu, dataset, scale)),
+                    0,
+                    False,
+                    dataset,
+                )
+            )
 
-    def fmt_base(base: float | None, decimals: int) -> str:
-        return na if base is None else _fmt_thousands(base, decimals)
+    def fmt_ms(value: float | None, decimals: int) -> str:
+        return na if value is None else _fmt_thousands(value, decimals)
 
-    def fmt_ratio_cell(base: float | None, target: float, higher_better: bool) -> str:
-        if base is None:
+    def fmt_ratio_cell(
+        base: float | None, target: float | None, higher_better: bool
+    ) -> str:
+        if base is None or target is None:
             return na
         return _fmt_ratio(target / base if higher_better else base / target)
 
@@ -126,15 +172,14 @@ def speedup_table(args: argparse.Namespace) -> None:
         {
             "metric": [label for label, *_ in rows],
             base_gpu: [
-                fmt_base(base, decimals) for _, base, _, decimals, _ in rows
+                fmt_ms(base, decimals) for _, base, _, decimals, _, _ in rows
             ],
             target_gpu: [
-                _fmt_thousands(target, decimals)
-                for _, _, target, decimals, _ in rows
+                fmt_ms(target, decimals) for _, _, target, decimals, _, _ in rows
             ],
             "ratio": [
                 fmt_ratio_cell(base, target, higher_better)
-                for _, base, target, _, higher_better in rows
+                for _, base, target, _, higher_better, _ in rows
             ],
         }
     )
@@ -151,8 +196,11 @@ def speedup_table(args: argparse.Namespace) -> None:
         )
         .raw(["metric", base_gpu, target_gpu, "ratio"])
         .align({base_gpu: "r", target_gpu: "r", "ratio": "r"})
-        .midrule_after(1)  # separate the two peaks from the kernel-time rows
     )
+    sections = [section for *_, section in rows]
+    for i in range(len(sections) - 1):
+        if sections[i] != sections[i + 1]:
+            t = t.midrule_after(i)
 
     output_table(t, "speedup.tex", args)
 
@@ -428,66 +476,74 @@ def hardware_table(args: argparse.Namespace) -> None:
 
 
 def saturation_breakdown_plot(args: argparse.Namespace) -> None:
-    df = (
-        paper_data.get_kernels(args.input_dir)
-        .filter(pl.col("gpu").is_in(DEFAULT_GPUS) & (pl.col("sf") <= DEFAULT_SF))
-        .group_by("gpu", "sf")
-        .agg(
-            (
-                pl.col("ncu_rf_time_s")
-                .filter(pl.col("launch_waves_per_multiprocessor") < 1)
-                .sum()
-                / pl.col("ncu_rf_time_s").sum()
-            ).alias("frac_time_low_saturation"),
-        )
-        .sort("gpu", "sf")
-        .collect()
-    )
+    for dataset, display, _ in _ALL_DATASETS:
+        sfs = [
+            sf
+            for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS)
+            if sf is not None
+        ]
+        if len(sfs) < 2:
+            continue  # nothing to sweep (e.g. ClickBench has no sf)
 
-    sfs = sorted(df["sf"].unique().to_list())
-
-    gd = grapher.GraphDefinition(
-        sink=grapher.GraphSink(
-            filename="kernel_saturation",
-            graph_type=DEFAULT_GRAPH_TYPE,
-            out_dir=os.path.join(args.output_dir, "figures"),
-            dpi=300,
-        ),
-        n=1,
-        figsize=(3.0, 1.6),
-    )
-    ax = next(gd.iter_axes())
-
-    def series(gpu: str) -> grapher.XYData:
-        return grapher.XYData(
-            source=df.filter(pl.col("gpu") == gpu),
-            x_col="sf",
-            y_col="frac_time_low_saturation",
-            label=gpu.upper(),
+        df = (
+            paper_data.get_kernels(args.input_dir)
+            .filter(pl.col("dataset") == dataset)
+            .filter(pl.col("gpu").is_in(DEFAULT_GPUS) & pl.col("sf").is_in(sfs))
+            .group_by("gpu", "sf")
+            .agg(
+                (
+                    pl.col(paper_data.KERNEL_TIME_COL)
+                    .filter(pl.col("launch_waves_per_multiprocessor") < 1)
+                    .sum()
+                    / pl.col(paper_data.KERNEL_TIME_COL).sum()
+                ).alias("frac_time_low_saturation"),
+            )
+            .sort("gpu", "sf")
+            .collect()
         )
 
-    grapher.GraphAxDefinition(
-        ax=ax,
-        x_axis_title="TPC-H scale factor",
-        y_axis_title="% of Time",
-        x_axis_title_fontsize=8,
-        y_axis_title_fontsize=8,
-        x_scale="log",
-        x_ticks=sfs,
-        y_limits=(0, 0.6),
-        show_y_ticker_lines=True,
-        show_y_axis_as_percentages=True,
-        show_legend=grapher.LegendDefinition(loc="upper right", fontsize=7),
-    ).draw_as_line(
-        [series(gpu) for gpu in DEFAULT_GPUS],
-        marker="o",
-        colors=[_ROOFLINE_GPU_COLORS[gpu] for gpu in DEFAULT_GPUS],
-        linewidths=1.5,
-    )
+        gd = grapher.GraphDefinition(
+            sink=grapher.GraphSink(
+                filename=f"kernel_saturation-{dataset}",
+                graph_type=DEFAULT_GRAPH_TYPE,
+                out_dir=os.path.join(args.output_dir, "figures"),
+                dpi=300,
+            ),
+            n=1,
+            figsize=(3.0, 1.6),
+        )
+        ax = next(gd.iter_axes())
 
-    ax.tick_params(axis="both", labelsize=7)
+        def series(gpu: str) -> grapher.XYData:
+            return grapher.XYData(
+                source=df.filter(pl.col("gpu") == gpu),
+                x_col="sf",
+                y_col="frac_time_low_saturation",
+                label=gpu.upper(),
+            )
 
-    gd.process()
+        grapher.GraphAxDefinition(
+            ax=ax,
+            x_axis_title=f"{display} scale factor",
+            y_axis_title="% of Time",
+            x_axis_title_fontsize=8,
+            y_axis_title_fontsize=8,
+            x_scale="log",
+            x_ticks=sfs,
+            y_limits=(0, 0.6),
+            show_y_ticker_lines=True,
+            show_y_axis_as_percentages=True,
+            show_legend=grapher.LegendDefinition(loc="upper right", fontsize=7),
+        ).draw_as_line(
+            [series(gpu) for gpu in DEFAULT_GPUS],
+            marker="o",
+            colors=[_ROOFLINE_GPU_COLORS[gpu] for gpu in DEFAULT_GPUS],
+            linewidths=1.5,
+        )
+
+        ax.tick_params(axis="both", labelsize=7)
+
+        gd.process()
 
 
 # Line colour per GPU in the roofline comparison figure. Violet/red rather than
@@ -505,8 +561,8 @@ def roofline_comparison_plot(args: argparse.Namespace) -> None:
     # both ceilings are long enough to carry a label.
     x_limits = (min(ridges) / 10, max(ridges) * 10)
     y_limits = (
-        min(p.bw * x_limits[0] for p in peaks.values()) / 3,
-        max(p.ops for p in peaks.values()) * 1.8,
+        min(p.bw * x_limits[0] for p in peaks.values()) / 1.6,
+        max(p.ops for p in peaks.values()) * 2.0,
     )
 
     gd = grapher.GraphDefinition(
@@ -517,10 +573,9 @@ def roofline_comparison_plot(args: argparse.Namespace) -> None:
             dpi=300,
         ),
         n=1,
-        figsize=(2.6, 2.6),
+        figsize=(2.1, 1.8),
     )
     ax = next(gd.iter_axes())
-    ax.set_box_aspect(1)  # square plotting area, whatever the labels take up
 
     def roofline_series(gpu: str) -> grapher.XYData:
         peak = peaks[gpu]
@@ -573,7 +628,7 @@ def roofline_comparison_plot(args: argparse.Namespace) -> None:
             mid_x,
             peak.bw * mid_x * 1.12,
             color=color,
-            fontsize=7,
+            fontsize=6,
             ha="center",
             va="bottom",
         )
@@ -594,7 +649,7 @@ def roofline_comparison_plot(args: argparse.Namespace) -> None:
             x_limits[1] / 1.3,
             peak.ops * 1.15,
             color=color,
-            fontsize=7,
+            fontsize=6,
             ha="right",
             va="bottom",
         )
@@ -610,14 +665,14 @@ def roofline_comparison_plot(args: argparse.Namespace) -> None:
             alpha=0.7,
         )
         ax_def.draw_text(
-            f"ridge {peak.ridge:.1f} inst./sector",
-            peak.ridge / 1.25,
-            y_limits[0] * 1.25,
+            f"ridge {peak.ridge:.1f}\ninst./sector",
+            peak.ridge / 1.55,
+            y_limits[0] * 1.15,
             color=color,
-            fontsize=7,
+            fontsize=6,
             ha="left",
             va="center",
-            box=True,  # the label crosses the other GPU's diagonal
+            box=False,  # the label crosses the other GPU's diagonal
             box_alpha=0.85,
             box_style="round,pad=0.05",
         )
@@ -629,71 +684,97 @@ def roofline_comparison_plot(args: argparse.Namespace) -> None:
 
 def roofline_heatmap(args: argparse.Namespace) -> None:
     rooflines = paper_data.load_rooflines(args.input_dir)
-    df = (
-        paper_data.get_kernels(args.input_dir)
-        .filter((pl.col("gpu").is_in(DEFAULT_GPUS)) & (pl.col("sf") <= DEFAULT_SF))
-        .select(
-            "gpu",
-            "nsys_time_s",
-            "rf_performance",
-            "rf_intensity_dram",
-            "rf_bound_type",
-        )
-        .collect()
-    )
 
-    gd = grapher.GraphDefinition(
-        sink=grapher.GraphSink(
-            filename="roofline_heatmap",
-            graph_type=grapher.GraphType.PDF,
-            out_dir=os.path.join(args.output_dir, "figures"),
-            dpi=300,
-        ),
-        n=2,
-        cols=1,
-        figsize=(3.7, 3),
-    )
-    axes = list(gd.iter_axes())
+    for dataset, _, _ in _ALL_DATASETS:
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS):
+            suffix = dataset if sf is None else f"{dataset}-{sf}"
+            df = (
+                paper_data.get_kernels(args.input_dir)
+                .filter(
+                    (pl.col("dataset") == dataset)
+                    & (pl.col("gpu").is_in(DEFAULT_GPUS))
+                    & pl.col("sf").eq_missing(sf)
+                    # A kernel with zero DRAM traffic has rf_intensity_dram =
+                    # ops/0 = inf, which breaks the hexbin colorbar's norm.
+                    & pl.col("rf_intensity_dram").is_finite()
+                    & pl.col("rf_performance").is_finite()
+                )
+                .select(
+                    "gpu",
+                    paper_data.KERNEL_TIME_COL,
+                    "rf_performance",
+                    "rf_intensity_dram",
+                    "rf_bound_type",
+                )
+                .collect()
+            )
 
-    for i, gpu in enumerate(DEFAULT_GPUS):
-        is_top_row = gpu == DEFAULT_GPUS[0]
+            gd = grapher.GraphDefinition(
+                sink=grapher.GraphSink(
+                    filename=f"roofline_heatmap-{suffix}",
+                    graph_type=grapher.GraphType.PDF,
+                    out_dir=os.path.join(args.output_dir, "figures"),
+                    dpi=300,
+                ),
+                n=len(DEFAULT_GPUS),
+                cols=len(DEFAULT_GPUS),
+                figsize=(2.0, 2.0),
+                x_axis_title="Instruction Intensity (Inst. / DRAM Sector)",
+            )
+            axes = list(gd.iter_axes())
 
-        gpu_df = df.filter(pl.col("gpu") == gpu)
-        roofline = rooflines[gpu]
+            hexbins = []
+            for i, gpu in enumerate(DEFAULT_GPUS):
+                gpu_df = df.filter(pl.col("gpu") == gpu)
+                roofline = rooflines[gpu]
 
-        # Share of kernel time (nsys_time_s) that is memory- vs compute-bound.
-        mem_pct = (
-            gpu_df.filter(pl.col("rf_bound_type") == "memory")["nsys_time_s"].sum()
-            / gpu_df["nsys_time_s"].sum()
-            * 100
-        )
-        com_pct = 100 - mem_pct
+                # Share of kernel time (nsys_time_s) that is memory- vs compute-bound.
+                mem_pct = (
+                    gpu_df.filter(pl.col("rf_bound_type") == "memory")[
+                        paper_data.KERNEL_TIME_COL
+                    ].sum()
+                    / gpu_df[paper_data.KERNEL_TIME_COL].sum()
+                    * 100
+                )
+                com_pct = 100 - mem_pct
 
-        grapher.GraphAxDefinition(
-            ax=axes[i],
-            title=gpu.upper(),
-            x_axis_title="Instruction Intensity (Inst. / DRAM Sector)" if not is_top_row else None,
-            y_axis_title="Performance (Inst. / s)",
-            x_scale="log2",
-            y_scale="log2",
-            x_limits=(0.1, 10**4),
-            y_limits=(10**7, 10**12 * 1.4),
-        ).draw_heatmap_roofline(
-            grapher.XYData(gpu_df, "rf_intensity_dram", "rf_performance", gpu),
-            peak_operations_per_second=roofline.ops,
-            peak_dram_bandwidth=roofline.bw,
-            weight_col="nsys_time_s",
-            cmap="Blues",
-            gridsize=110,
-        ).draw_text(
-            f"Memory bound: $\\mathbf{{{mem_pct:.0f}\\%}}$",
-            0.03, 0.03, coords="axes", ha="left", va="bottom", fontsize=7, box=True,
-        ).draw_text(
-            f"Compute bound: $\\mathbf{{{com_pct:.0f}\\%}}$",
-            0.97, 0.03, coords="axes", ha="right", va="bottom", fontsize=7, box=True,
-        )
+                ax_def = grapher.GraphAxDefinition(
+                    ax=axes[i],
+                    title=gpu.upper(),
+                    y_axis_title="Performance (Inst. / s)" if i == 0 else None,
+                    x_scale="log",
+                    y_scale="log",
+                    x_limits=(0.8, 10**4),
+                    y_limits=(10**7, 10**12 * 1.4),
+                    show_y_labels=i == 0,
+                ).draw_heatmap_roofline(
+                    grapher.XYData(gpu_df, "rf_intensity_dram", "rf_performance", gpu),
+                    peak_operations_per_second=roofline.ops,
+                    peak_dram_bandwidth=roofline.bw,
+                    weight_col=paper_data.KERNEL_TIME_COL,
+                    cmap="Blues",
+                    gridsize=40,
+                    colorbar=False,
+                ).draw_text(
+                    f"Mem. bound: $\\mathbf{{{mem_pct:.0f}\\%}}$",
+                    0.03, 0.12, coords="axes", ha="left", va="bottom", fontsize=6, box=True,
+                ).draw_text(
+                    f"Com. bound: $\\mathbf{{{com_pct:.0f}\\%}}$",
+                    0.03, 0.02, coords="axes", ha="left", va="bottom", fontsize=6, box=True,
+                )
+                hexbins.append(ax_def.last_hexbin)
 
-    gd.process()
+            # One colour scale over both panels, so a bin's shade means the
+            # same time on either GPU, and one colorbar spanning them.
+            vmin = min(float(hb.get_array().min()) for hb in hexbins)
+            vmax = max(float(hb.get_array().max()) for hb in hexbins)
+            for hb in hexbins:
+                hb.set_clim(vmin, vmax)
+            cb = gd.fig.colorbar(hexbins[-1], ax=axes, pad=0.02, fraction=0.046)
+            cb.set_label("time per bin", fontsize=6)
+            cb.ax.tick_params(labelsize=6)
+
+            gd.process()
 
 
 # ========================================
@@ -767,10 +848,21 @@ def _draw_exceedance_guides(
 
 
 def saturation_exceedance_plot(args: argparse.Namespace) -> None:
+    for dataset, _, _ in _ALL_DATASETS:
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS):
+            suffix = dataset if sf is None else f"{dataset}-{sf}"
+            _saturation_exceedance_plot_one(args, dataset, sf, suffix)
+
+
+def _saturation_exceedance_plot_one(
+    args: argparse.Namespace, dataset: str, sf: int | None, suffix: str
+) -> None:
     df = (
         paper_data.get_kernel_saturation(args.input_dir)
         .filter(
-            pl.col("gpu").is_in(DEFAULT_GPUS) & (pl.col("sf") == DEFAULT_SF)
+            (pl.col("dataset") == dataset)
+            & pl.col("gpu").is_in(DEFAULT_GPUS)
+            & pl.col("sf").eq_missing(sf)
         )
         .with_columns(
             (pl.col("ipc") / _WARP_SCHEDULERS_PER_SM * 100).alias("issue_pct")
@@ -785,7 +877,7 @@ def saturation_exceedance_plot(args: argparse.Namespace) -> None:
 
     gd = grapher.GraphDefinition(
         sink=grapher.GraphSink(
-            filename="saturation_exceedance",
+            filename=f"saturation_exceedance-{suffix}",
             graph_type=DEFAULT_GRAPH_TYPE,
             out_dir=os.path.join(args.output_dir, "figures"),
             dpi=300,
@@ -799,7 +891,7 @@ def saturation_exceedance_plot(args: argparse.Namespace) -> None:
     thresholds = np.linspace(0.0, 100.0, 201)
     for i, gpu in enumerate(DEFAULT_GPUS):
         g = df.filter(pl.col("gpu") == gpu)
-        weights = g["ncu_rf_time_s"].to_numpy()
+        weights = g[paper_data.KERNEL_TIME_COL].to_numpy()
         total_time = weights.sum()
         # Cap at [1, 100]: utilizations are percent of *sustained* peak, so
         # slight overshoots occur; the floor keeps the speedup finite.
@@ -957,10 +1049,21 @@ _HIT_RATIO_RESOURCES = [
 ]
 
 def cache_exceedance_plot(args: argparse.Namespace) -> None:
+    for dataset, _, _ in _ALL_DATASETS:
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS):
+            suffix = dataset if sf is None else f"{dataset}-{sf}"
+            _cache_exceedance_plot_one(args, dataset, sf, suffix)
+
+
+def _cache_exceedance_plot_one(
+    args: argparse.Namespace, dataset: str, sf: int | None, suffix: str
+) -> None:
     df = (
         paper_data.get_kernel_saturation(args.input_dir)
         .filter(
-            pl.col("gpu").is_in(DEFAULT_GPUS) & (pl.col("sf") == DEFAULT_SF)
+            (pl.col("dataset") == dataset)
+            & pl.col("gpu").is_in(DEFAULT_GPUS)
+            & pl.col("sf").eq_missing(sf)
         )
         .with_columns(
             pl.max_horizontal(
@@ -972,7 +1075,7 @@ def cache_exceedance_plot(args: argparse.Namespace) -> None:
 
     gd = grapher.GraphDefinition(
         sink=grapher.GraphSink(
-            filename="cache_exceedance",
+            filename=f"cache_exceedance-{suffix}",
             graph_type=DEFAULT_GRAPH_TYPE,
             out_dir=os.path.join(args.output_dir, "figures"),
             dpi=300,
@@ -986,7 +1089,7 @@ def cache_exceedance_plot(args: argparse.Namespace) -> None:
     thresholds = np.linspace(0.0, 100.0, 201)
     for i, gpu in enumerate(DEFAULT_GPUS):
         g = df.filter(pl.col("gpu") == gpu)
-        weights = g["ncu_rf_time_s"].to_numpy()
+        weights = g[paper_data.KERNEL_TIME_COL].to_numpy()
         total_time = weights.sum()
 
         def time_share_at_or_above(values: np.ndarray, threshold: float) -> float:
@@ -1068,17 +1171,28 @@ _OCCUPANCY_RESOURCES = [
 
 
 def occupancy_exceedance_plot(args: argparse.Namespace) -> None:
+    for dataset, _, _ in _ALL_DATASETS:
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS):
+            suffix = dataset if sf is None else f"{dataset}-{sf}"
+            _occupancy_exceedance_plot_one(args, dataset, sf, suffix)
+
+
+def _occupancy_exceedance_plot_one(
+    args: argparse.Namespace, dataset: str, sf: int | None, suffix: str
+) -> None:
     df = (
         paper_data.get_kernel_saturation(args.input_dir)
         .filter(
-            pl.col("gpu").is_in(DEFAULT_GPUS) & (pl.col("sf") == DEFAULT_SF)
+            (pl.col("dataset") == dataset)
+            & pl.col("gpu").is_in(DEFAULT_GPUS)
+            & pl.col("sf").eq_missing(sf)
         )
         .collect()
     )
 
     gd = grapher.GraphDefinition(
         sink=grapher.GraphSink(
-            filename="occupancy_exceedance",
+            filename=f"occupancy_exceedance-{suffix}",
             graph_type=DEFAULT_GRAPH_TYPE,
             out_dir=os.path.join(args.output_dir, "figures"),
             dpi=300,
@@ -1092,7 +1206,7 @@ def occupancy_exceedance_plot(args: argparse.Namespace) -> None:
     thresholds = np.linspace(0.0, 100.0, 201)
     for i, gpu in enumerate(DEFAULT_GPUS):
         g = df.filter(pl.col("gpu") == gpu)
-        weights = g["ncu_rf_time_s"].to_numpy()
+        weights = g[paper_data.KERNEL_TIME_COL].to_numpy()
         total_time = weights.sum()
         occupancy = g["achieved_occupancy_pct"].to_numpy()
 
@@ -1167,11 +1281,21 @@ _IPC_TARGETS = [2.0, 3.0, 4.0]
 
 
 def ipc_reached_table(args: argparse.Namespace) -> None:
+    for dataset, _, _ in _ALL_DATASETS:
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS):
+            file_suffix = dataset if sf is None else f"{dataset}-{sf}"
+            _ipc_reached_table_one(args, dataset, sf, file_suffix)
+
+
+def _ipc_reached_table_one(
+    args: argparse.Namespace, dataset: str, sf: int | None, file_suffix: str
+) -> None:
     df = (
         paper_data.get_kernel_saturation(args.input_dir)
         .filter(
-            pl.col("gpu").is_in(DEFAULT_GPUS)
-            & (pl.col("sf") == DEFAULT_SF)
+            (pl.col("dataset") == dataset)
+            & pl.col("gpu").is_in(DEFAULT_GPUS)
+            & pl.col("sf").eq_missing(sf)
             & (
                 pl.max_horizontal("dram_bw_pct", "l2_bw_pct", "l1_bw_pct")
                 .fill_null(0.0)
@@ -1185,7 +1309,7 @@ def ipc_reached_table(args: argparse.Namespace) -> None:
     cells: dict[str, list[float]] = {}
     for gpu in DEFAULT_GPUS:
         g = df.filter(pl.col("gpu") == gpu)
-        weights = g["ncu_rf_time_s"].to_numpy()
+        weights = g[paper_data.KERNEL_TIME_COL].to_numpy()
         total_time = weights.sum()
         ipc = np.nan_to_num(g["ipc"].to_numpy())
         achieved = np.clip(
@@ -1224,7 +1348,7 @@ def ipc_reached_table(args: argparse.Namespace) -> None:
     for c in cells:
         t = t.format(c, grapher.fmt.pct(1))
 
-    output_table(t, "ipc-reached.tex", args, style=_WIDE_STYLE_AND_FIT)
+    output_table(t, f"ipc-reached-{file_suffix}.tex", args, style=_WIDE_STYLE_AND_FIT)
 
 
 # NCU warp-state buckets of the stall-breakdown figure, as (label, columns,
@@ -1289,8 +1413,19 @@ _STALL_DARK_TEXT_BUCKETS = {"Synchronization", "Issued + ready"}
 
 
 def stall_breakdown_plot(args: argparse.Namespace) -> None:
+    for dataset, _, _ in _ALL_DATASETS:
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS):
+            suffix = dataset if sf is None else f"{dataset}-{sf}"
+            _stall_breakdown_plot_one(args, dataset, sf, suffix)
+
+
+def _stall_breakdown_plot_one(
+    args: argparse.Namespace, dataset: str, sf: int | None, suffix: str
+) -> None:
     lf = paper_data.get_kernel_saturation(args.input_dir).filter(
-        pl.col("gpu").is_in(DEFAULT_GPUS) & (pl.col("sf") <= DEFAULT_SF)
+        (pl.col("dataset") == dataset)
+        & pl.col("gpu").is_in(DEFAULT_GPUS)
+        & pl.col("sf").eq_missing(sf)
     )
     stall_cols = [
         c
@@ -1316,14 +1451,14 @@ def stall_breakdown_plot(args: argparse.Namespace) -> None:
     is_congested = (
         pl.max_horizontal("dram_bw_pct", "l2_bw_pct", "l1_bw_pct")
         >= _EXCEEDANCE_GUIDE_PCT
-    )
-    w = pl.col("nsys_time_s")
+    ).fill_null(False)
+    w = pl.col(paper_data.KERNEL_TIME_COL)
 
     def bucket_share(cols: list[str], congested: bool | None) -> pl.Expr:
         share = pl.sum_horizontal([pl.col(c) for c in cols])
         if congested is not None:
             gate = is_congested if congested else ~is_congested
-            share = pl.when(gate.fill_null(False)).then(share).otherwise(0.0)
+            share = pl.when(gate).then(share).otherwise(0.0)
         return (share * w).sum() / w.sum()
 
     grouped = (
@@ -1358,7 +1493,7 @@ def stall_breakdown_plot(args: argparse.Namespace) -> None:
 
     gd = grapher.GraphDefinition(
         sink=grapher.GraphSink(
-            filename="stall_breakdown",
+            filename=f"stall_breakdown-{suffix}",
             graph_type=DEFAULT_GRAPH_TYPE,
             out_dir=os.path.join(args.output_dir, "figures"),
             dpi=300,
@@ -1407,6 +1542,11 @@ def stall_breakdown_plot(args: argparse.Namespace) -> None:
 
 
 def kernel_boundness_table(args: argparse.Namespace) -> None:
+    gpus = DEFAULT_GPUS
+
+    dataset_scales = headline_dataset_scales(args)
+    selection = dataset_scale_selection(dataset_scales)
+
     mem_util = pl.max_horizontal("dram_bw_pct", "l2_bw_pct", "l1_bw_pct")
     issue_util = pl.col("ipc") / _WARP_SCHEDULERS_PER_SM * 100
     class_util = (
@@ -1416,27 +1556,25 @@ def kernel_boundness_table(args: argparse.Namespace) -> None:
     )
     shares = (
         paper_data.get_kernels(args.input_dir)
-        .filter((pl.col("gpu").is_in(DEFAULT_GPUS)) & (pl.col("sf") <= DEFAULT_SF))
+        .filter(pl.col("gpu").is_in(gpus) & selection)
         .with_columns(
             pl.when(class_util.fill_null(0.0) >= _EXCEEDANCE_GUIDE_PCT)
             .then(pl.lit("throughput"))
             .otherwise(pl.lit("latency"))
             .alias("limit_type")
         )
-        .group_by("gpu", "rf_bound_type", "limit_type")
-        .agg(pl.sum("nsys_time_s"))
+        .group_by("gpu", "dataset", "rf_bound_type", "limit_type")
+        .agg(pl.sum(paper_data.KERNEL_TIME_COL))
         .with_columns(
             (
-                pl.col("nsys_time_s") / pl.col("nsys_time_s").sum().over("gpu") * 100
+                pl.col(paper_data.KERNEL_TIME_COL)
+                / pl.col(paper_data.KERNEL_TIME_COL).sum().over("gpu", "dataset")
+                * 100
             ).alias("pct_time_per_bound"),
         )
         .collect()
     )
 
-    # One block per roofline class: an italic class row, then the saturated /
-    # unsaturated rows underneath it, each naming the resource the guide is
-    # measured against (bandwidth for memory bound, issue slots for compute
-    # bound) so the four categories read off the row labels alone.
     guide = f"{_EXCEEDANCE_GUIDE_PCT:.0f}\\%"
     blocks = [
         ("memory", "Memory Bound", "Memory Bandwidth"),
@@ -1445,31 +1583,55 @@ def kernel_boundness_table(args: argparse.Namespace) -> None:
     limits = [("throughput", "\\geq"), ("latency", "<")]
     pct = grapher.fmt.pct(1)
 
-    def share(bound_type: str, limit_type: str, gpu: str) -> float:
-        # A (roofline, limit) class with no kernels never shows up in the
-        # group_by; render it as an explicit zero.
+    def share(bound_type: str, limit_type: str, dataset: str, gpu: str) -> float:
         cell = shares.filter(
             (pl.col("rf_bound_type") == bound_type)
             & (pl.col("limit_type") == limit_type)
+            & (pl.col("dataset") == dataset)
             & (pl.col("gpu") == gpu)
         )
         return next(iter(cell["pct_time_per_bound"]), 0.0)
 
+    value_cols = [
+        f"{dataset}_{gpu}"
+        for dataset, _, _ in _ALL_DATASETS
+        for gpu in gpus
+    ]
+
+    # Memory/compute-bound time always sums to 100% per column, so whichever
+    # of the two is >=50% is also the single largest value in that column
+    # (a class's own sub-splits can never exceed their own parent). Bolding
+    # that class's cell is therefore equivalent to bolding the column max.
+    category_total = {
+        (bound_type, dataset, gpu): sum(
+            share(bound_type, lt, dataset, gpu) for lt, _ in limits
+        )
+        for bound_type, _, _ in blocks
+        for dataset, _, _ in _ALL_DATASETS
+        for gpu in gpus
+    }
+    dominant_bound_type = {
+        (dataset, gpu): max(
+            (bt for bt, _, _ in blocks),
+            key=lambda bt: category_total[(bt, dataset, gpu)],
+        )
+        for dataset, _, _ in _ALL_DATASETS
+        for gpu in gpus
+    }
+
     rows: list[dict[str, Any]] = []
     for bound_type, class_label, metric in blocks:
-        # The class row carries the roofline split (both saturation buckets
-        # summed), so the table reads as both a 2-way and a 4-way split.
         rows.append(
             {
                 "row_labels": f"\\emph{{{class_label}}}",
-                # Italic like the class label, so the totals read as headings
-                # rather than as a fifth and sixth category. Pre-formatted, as
-                # the column formatter cannot emphasise a single row.
                 **{
-                    gpu: grapher.Raw(
-                        f"\\emph{{{pct(sum(share(bound_type, lt, gpu) for lt, _ in limits))}}}"
+                    f"{dataset}_{gpu}": grapher.Raw(
+                        f"\\emph{{{pct(category_total[(bound_type, dataset, gpu)])}}}"
+                        if dominant_bound_type[(dataset, gpu)] != bound_type
+                        else f"\\textbf{{\\emph{{{pct(category_total[(bound_type, dataset, gpu)])}}}}}"
                     )
-                    for gpu in DEFAULT_GPUS
+                    for dataset, _, _ in _ALL_DATASETS
+                    for gpu in gpus
                 },
             }
         )
@@ -1478,48 +1640,70 @@ def kernel_boundness_table(args: argparse.Namespace) -> None:
                 {
                     "row_labels": f"\\quad {metric} ${cmp}${guide}",
                     **{
-                        gpu: share(bound_type, limit_type, gpu)
-                        for gpu in DEFAULT_GPUS
+                        f"{dataset}_{gpu}": share(bound_type, limit_type, dataset, gpu)
+                        for dataset, _, _ in _ALL_DATASETS
+                        for gpu in gpus
                     },
                 }
             )
 
-    # Object dtype: the class rows hold Raw LaTeX, the category rows plain
-    # floats that the column formatter renders.
     df = pl.DataFrame(
         [pl.Series("row_labels", [r["row_labels"] for r in rows], dtype=pl.Utf8)]
         + [
-            pl.Series(gpu, [r[gpu] for r in rows], dtype=pl.Object)
-            for gpu in DEFAULT_GPUS
+            pl.Series(col, [r[col] for r in rows], dtype=pl.Object)
+            for col in value_cols
         ]
     )
 
+    header: dict[str, str] = {"row_labels": "Kernel Time"}
+    groups: dict[str, list[str]] = {}
+    for (dataset, display, label_fn), (_, sf) in zip(
+        _ALL_DATASETS, dataset_scales
+    ):
+        scale_label = label_fn(sf) if sf is not None else ""
+        group_header = f"{display} ({scale_label})" if scale_label else display
+        group_cols = []
+        for gpu in gpus:
+            col = f"{dataset}_{gpu}"
+            header[col] = gpu.upper()
+            group_cols.append(col)
+        groups[group_header] = group_cols
+
     t = (
         grapher.Table.from_polars(df)
-        .header(
-            {
-                "row_labels": "Kernel Time",
-                **{gpu: gpu.upper() for gpu in DEFAULT_GPUS},
-            }
-        )
+        .header(header)
+        .group_headers(groups)
         .raw("row_labels")
-        .align({gpu: "r" for gpu in DEFAULT_GPUS})
+        .align({col: "r" for col in value_cols})
         .midrule_after(len(limits))
     )
-    for gpu in DEFAULT_GPUS:
-        t = t.format(gpu, pct)
+    for col in value_cols:
+        t = t.format(col, pct)
 
-    output_table(t, "kernel-boundness.tex", args)
+    output_table(t, "kernel-boundness.tex", args, style=_WIDE_STYLE)
 
 def ipc_boundness_table(args: argparse.Namespace) -> None:
-    weight = "ncu_rf_time_s"
+    for dataset, _, _ in _ALL_DATASETS:
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS):
+            file_suffix = dataset if sf is None else f"{dataset}-{sf}"
+            _ipc_boundness_table_one(args, dataset, sf, file_suffix)
+
+
+def _ipc_boundness_table_one(
+    args: argparse.Namespace, dataset: str, sf: int | None, file_suffix: str
+) -> None:
+    weight = paper_data.KERNEL_TIME_COL
     time_weighted_ipc = (
         (pl.col("ipc") * pl.col(weight)).sum() / pl.col(weight).sum()
     )
 
     kernels = (
         paper_data.get_kernels(args.input_dir)
-        .filter((pl.col("gpu").is_in(DEFAULT_GPUS)))
+        .filter(
+            (pl.col("dataset") == dataset)
+            & pl.col("gpu").is_in(DEFAULT_GPUS)
+            & pl.col("sf").eq_missing(sf)
+        )
         .filter(pl.col("ipc").is_not_null() & pl.col("ipc").is_finite())
     )
 
@@ -1561,7 +1745,170 @@ def ipc_boundness_table(args: argparse.Namespace) -> None:
         .midrule_after(0)
     )
 
-    output_table(t, "ipc-boundness.tex", args)
+    output_table(t, f"ipc-boundness-{file_suffix}.tex", args)
+
+
+# Gap (in bar-slots) between one dataset's block of bars and the next.
+_QUERY_TIME_BLOCK_GAP = 1.5
+_QUERY_TIME_BAR_WIDTH = 0.8
+_QUERY_TIME_LOG_SCALE = False
+_QUERY_TIME_LABEL_FONTSIZE = 9
+# Linear mode only: bars above this are clipped, marked with a chevron, and
+# labelled with their real value, so the long tail of outliers doesn't
+# flatten the rest of the chart to the axis.
+_QUERY_TIME_LINEAR_CAP = 0.3
+_QUERY_TIME_TICK_FONTSIZE = 5
+
+
+def _query_tick_label(dataset: str, query: int) -> str:
+    # SSB numbers its queries by flight: 12 is flight 1, query 2.
+    if dataset == "ssb":
+        return f"{query // 10}.{query % 10}"
+    return str(query)
+
+
+def query_execution_time_plot(args: argparse.Namespace) -> None:
+    gpus = DEFAULT_GPUS
+    breakdown = paper_data.get_query_time_breakdown(args.input_dir).collect()
+
+    blocks: list[tuple[str, str, list[int], pl.DataFrame]] = []
+    for dataset, display, label_fn in _ALL_DATASETS:
+        sf = paper_data.get_highest_common_query_sf(args.input_dir, dataset, gpus)
+        sel = breakdown.filter(
+            (pl.col("dataset") == dataset)
+            & pl.col("sf").eq_missing(sf)
+        )
+        queries = sorted(sel["query"].unique().to_list())
+        scale_label = label_fn(sf) if sf is not None else ""
+        label = f"{display} ({scale_label})" if scale_label else display
+        blocks.append((dataset, label, queries, sel))
+
+    all_sel = pl.concat([sel for _, _, _, sel in blocks])
+    max_e2e = all_sel["e2e_time_s"].max()
+    if _QUERY_TIME_LOG_SCALE:
+        y_lo, y_hi = all_sel["e2e_time_s"].min() / 2, max_e2e * 1.5
+        oom_marker_y = y_lo
+        linear_cap = None
+    else:
+        # The axis itself stops exactly at the cap; overflow labels float
+        # above the frame (axes-fraction space) instead of reserving data
+        # range for them, so the cap keeps using the panel's full height.
+        y_lo, y_hi = 0.0, 0.4
+        oom_marker_y = _QUERY_TIME_LINEAR_CAP * 0.015
+        linear_cap = _QUERY_TIME_LINEAR_CAP
+
+    gd = grapher.GraphDefinition(
+        sink=grapher.GraphSink(
+            filename="query_execution_time",
+            graph_type=DEFAULT_GRAPH_TYPE,
+            out_dir=os.path.join(args.output_dir, "figures"),
+            dpi=300,
+        ),
+        n=len(gpus),
+        cols=1,
+        # The top panel skips the dataset bracket (drawn once, under the
+        # bottom panel only -- both panels share the same x categories), so
+        # it needs less height.
+        figsize=[(7.0, 1.8)] * (len(gpus) - 1) + [(7.0, 2.1)],
+    )
+    axes = list(gd.iter_axes())
+
+    for row, gpu in enumerate(gpus):
+        ax = axes[row]
+        x = 0.0
+        xticks: list[float] = []
+        xticklabels: list[str] = []
+        for dataset, label, queries, sel in blocks:
+            gpu_rows = {
+                r["query"]: r
+                for r in sel.filter(pl.col("gpu") == gpu).iter_rows(named=True)
+            }
+            start_x = x
+            for q in queries:
+                xticks.append(x)
+                xticklabels.append(_query_tick_label(dataset, q))
+                r = gpu_rows.get(q)
+                if r is None or r["kernel_time_s"] is None:
+                    # OOM (or any other nsys profiling failure): no bar, just
+                    # a marker sitting on the axis where it would have been.
+                    ax.text(
+                        x, oom_marker_y, "x",
+                        ha="center", va="bottom",
+                        color=_C_RED, fontsize=_QUERY_TIME_LABEL_FONTSIZE, fontweight="bold",
+                    )
+                else:
+                    # The kernel sum is measured under nsys while the total is
+                    # the unprofiled run, so for a query whose overhead is
+                    # near zero the sum can come out slightly above the total.
+                    # The kernel segment is capped at the total rather than
+                    # drawn past the value the bar is labelled with.
+                    total_s = r["e2e_time_s"]
+                    kernel_s = min(r["kernel_time_s"], total_s)
+                    overhead_s = total_s - kernel_s
+                    top = total_s
+                    if linear_cap is not None and total_s > linear_cap:
+                        # Clip to the cap but keep the kernel/overhead split
+                        # visible within it; the real value is still labelled.
+                        kernel_s = min(kernel_s, linear_cap)
+                        overhead_s = max(0.0, min(overhead_s, linear_cap - kernel_s))
+                        top = kernel_s + overhead_s
+                        ax.plot(
+                            x, linear_cap, marker="^", color="black",
+                            markersize=4, clip_on=False,
+                        )
+                    ax.bar(x, kernel_s, width=_QUERY_TIME_BAR_WIDTH, color=_C_BLUE)
+                    ax.bar(
+                        x, overhead_s,
+                        width=_QUERY_TIME_BAR_WIDTH, bottom=kernel_s,
+                        color=_C_GRAY,
+                    )
+
+                    # Every bar is labelled directly above its own (possibly
+                    # clipped) top, so the label always lines up with the bar
+                    # it belongs to.
+                    cap_ref = linear_cap if linear_cap is not None else max_e2e
+                    ax.text(
+                        x, top + cap_ref * 0.04, f"{total_s:.3f}s",
+                        ha="center", va="bottom", rotation=90,
+                        fontsize=5, clip_on=False,
+                    )
+                x += 1.0
+            end_x = x - 1.0
+
+            # Dataset bracket, drawn in the x-axis transform (x in data
+            # coordinates, y in axes-fraction) so it sits below the panel
+            # regardless of the y-scale/limits above it. Both panels share
+            # the same x categories, so it's only drawn once, under the
+            # bottom one.
+            if row == len(gpus) - 1:
+                ax.plot(
+                    [start_x - _QUERY_TIME_BAR_WIDTH / 2, end_x + _QUERY_TIME_BAR_WIDTH / 2],
+                    [-0.12, -0.12],
+                    transform=ax.get_xaxis_transform(),
+                    color="black", linewidth=0.8, clip_on=False,
+                )
+                ax.text(
+                    (start_x + end_x) / 2, -0.18, label,
+                    transform=ax.get_xaxis_transform(),
+                    ha="center", va="top", fontsize=_QUERY_TIME_LABEL_FONTSIZE, clip_on=False,
+                )
+            x += _QUERY_TIME_BLOCK_GAP
+
+        if _QUERY_TIME_LOG_SCALE:
+            ax.set_yscale("log")
+        ax.set_ylim(y_lo, y_hi)
+        ax.set_xlim(-1, x - _QUERY_TIME_BLOCK_GAP)
+        ax.set_xticks(xticks)
+        # 91 bars across 7in: the labels only fit side by side on edge.
+        ax.set_xticklabels(
+            xticklabels, fontsize=_QUERY_TIME_TICK_FONTSIZE, rotation=90,
+        )
+        ax.tick_params(axis="x", length=1.5, pad=1)
+        ax.tick_params(axis="y", labelsize=_QUERY_TIME_LABEL_FONTSIZE)
+        ax.set_title(gpu.upper(), fontsize=_QUERY_TIME_LABEL_FONTSIZE + 1, loc="left")
+        ax.set_ylabel("Query time (s)", fontsize=_QUERY_TIME_LABEL_FONTSIZE)
+
+    gd.process()
 
 
 def _side_by_side(
@@ -1585,10 +1932,19 @@ def _side_by_side(
 
 
 def kernel_breakdown_table(args: argparse.Namespace) -> None:
+    for dataset, _, _ in _ALL_DATASETS:
+        for sf in paper_data.get_common_sfs(args.input_dir, dataset, DEFAULT_GPUS):
+            file_suffix = dataset if sf is None else f"{dataset}-{sf}"
+            _kernel_breakdown_table_one(args, dataset, sf, file_suffix)
+
+
+def _kernel_breakdown_table_one(
+    args: argparse.Namespace, dataset: str, sf: int | None, file_suffix: str
+) -> None:
     gpus = DEFAULT_GPUS
     base_gpu = gpus[0]  # l4 drives the display order
 
-    bd = paper_data.get_kernel_breakdown(args.input_dir, gpus, DEFAULT_SF).collect()
+    bd = paper_data.get_kernel_breakdown(args.input_dir, dataset, gpus, sf).collect()
 
     general_metric_cols = [
         "operators",
@@ -1613,7 +1969,6 @@ def kernel_breakdown_table(args: argparse.Namespace) -> None:
         *ncu_metric_cols,
         "sum_pct",
         "cum_pct",
-        "sum_time_s",
         *paper_data.ncu_accumulator_cols(),
     ]
     wide = _side_by_side(bd, "short_name", general_metric_cols, gpu_metric_cols, gpus)
@@ -1622,7 +1977,7 @@ def kernel_breakdown_table(args: argparse.Namespace) -> None:
     # the target-time-weighted mean of per-pair ratios (equal to the ratio of
     # summed class times over matched launches) ± the weighted std.
     speedup_acc = paper_data.get_matched_speedup_by_class(
-        args.input_dir, base_gpu, gpus[1], DEFAULT_SF
+        args.input_dir, dataset, base_gpu, gpus[1], sf
     ).collect()
     wide = wide.join(speedup_acc, on="short_name", how="left")
 
@@ -1729,42 +2084,59 @@ def kernel_breakdown_table(args: argparse.Namespace) -> None:
         t = t.format(f"sum_pct_{gpu}", grapher.fmt.pct(1))
     t = t.na("-")
 
-    output_table(t, "kernel-breakdown.tex", args, style=_WIDE_STYLE_AND_FIT)
+    output_table(t, f"kernel-breakdown-{file_suffix}.tex", args, style=_WIDE_STYLE_AND_FIT)
 
 
 def instruction_mix_table(args: argparse.Namespace) -> None:
     gpus = DEFAULT_GPUS
+    base_dataset = _ALL_DATASETS[0][0]
     base_gpu = gpus[0]
-    mix = paper_data.get_instruction_mix(args.input_dir, gpus).collect()
+
+    dataset_scales = headline_dataset_scales(args)
+    mix = paper_data.get_instruction_mix(args.input_dir, gpus, dataset_scales).collect()
     share = {
-        (row["gpu"], label): row[f"{label}_pct"]
+        (row["dataset"], row["gpu"], label): row[f"{label}_pct"]
         for row in mix.iter_rows(named=True)
         for label, _ in paper_data.INSTRUCTION_MIX_BUCKETS
     }
 
     labels = [label for label, _ in paper_data.INSTRUCTION_MIX_BUCKETS]
-    # descending base-GPU share, but "Other" always sorts to the bottom
     ordered = sorted(
-        labels, key=lambda l: (l == "Other", -share[(base_gpu, l)])
+        labels, key=lambda l: (l == "Other", -share[(base_dataset, base_gpu, l)])
     )
 
-    df = pl.DataFrame(
-        {
-            "class": ordered,
-            **{gpu: [share[(gpu, l)] for l in ordered] for gpu in gpus},
-        }
-    )
+    columns: dict[str, list] = {"class": ordered}
+    header: dict[str, str] = {
+        "class": r"{\fontsize{8pt}{8pt}\selectfont Class}"
+    }
+    groups: dict[str, list[str]] = {}
+    for (dataset, display, label_fn), (_, sf) in zip(
+        _ALL_DATASETS, dataset_scales
+    ):
+        scale_label = label_fn(sf) if sf is not None else ""
+        group_header = f"{display} ({scale_label})" if scale_label else display
+        group_cols = []
+        for gpu in gpus:
+            col = f"{dataset}_{gpu}"
+            columns[col] = [share.get((dataset, gpu, l)) for l in ordered]
+            header[col] = rf"{{\fontsize{{8pt}}{{8pt}}\selectfont {gpu.upper()}}}"
+            group_cols.append(col)
+        groups[group_header] = group_cols
+
+    df = pl.DataFrame(columns)
 
     t = (
         grapher.Table.from_polars(df, default_round=2)
-        .header({"class": "Instruction Class", **{g: g.upper() for g in gpus}})
+        .header(header)
+        .group_headers(groups)
         .midrule_after(len(ordered) - 2)  # separate the pinned "Other" row
     )
-    for gpu in gpus:
-        t = t.format(gpu, grapher.fmt.pct(2))
+    for dataset, _, _ in _ALL_DATASETS:
+        for gpu in gpus:
+            t = t.format(f"{dataset}_{gpu}", grapher.fmt.pct(1))
     t = t.na("-")
 
-    output_table(t, "instruction-mix.tex", args)
+    output_table(t, "instruction-mix.tex", args, style=_WIDE_STYLE_AND_FIT)
 
 
 def profiling_overhead_table(args: argparse.Namespace) -> None:
@@ -1775,98 +2147,65 @@ def profiling_overhead_table(args: argparse.Namespace) -> None:
         "ncu_no_clock": "NCU (NC)",
         "ncu": "NCU (D)",
     }
-    sfs = [1, 3, 10, 30, 100]
-
     df = paper_data.get_profiling_comparison(args.input_dir).collect()
 
-    def fmt_ratio(v: float) -> str:
-        x = float(v)
-        digits = 0 if x >= 100 else 1 if x >= 10 else 2
-        return f"{x:,.{digits}f}$\\times$"
+    df = df.with_columns(
+        [
+            (pl.col(f"e2e_{key}_time_s") / pl.col("e2e_none_time_s")).alias(f"e2e_{key}_ratio")
+            for key, _, _ in settings
+        ]
+        + [
+            (pl.col(f"kernel_{kernel_col}") / pl.col(f"base_{kernel_col}")).alias(
+                f"kernel_{kernel_col}_ratio"
+            )
+            for _, _, kernel_col in settings
+            if kernel_col
+        ]
+    )
+
+    def fmt_ratio(centre: float, std: float | None) -> str:
+        digits = 0 if centre >= 100 else 1 if centre >= 10 else 2
+        centre_s = _fmt_thousands(centre, digits)
+        if std is None:
+            return f"{centre_s}$\\times$"
+        return f"{centre_s}$\\times$ ($\\genfrac{{}}{{}}{{0pt}}{{3}}{{\\times}}{{\\div}}${_fmt_thousands(std, digits)})"
 
     def gpu_headers(gpu: str) -> dict[str, str]:
         return {f"{gpu}_e2e_x": "Query", f"{gpu}_kern_x": "Kernel"}
 
     def make_aggs(weighted: bool) -> list[pl.Expr]:
-        def geo(value_col: str, weight_col: str) -> pl.Expr:
-            # geometric mean of a strictly-positive column == exp(mean of logs).
-            # Weighted variant weights each log by the baseline time:
-            # exp(sum(w*log(v)) / sum(w)).
-            logv = pl.col(value_col).log()
-            if not weighted:
-                return logv.mean().exp().alias(value_col)
-            w = pl.col(weight_col)
-            return ((w * logv).sum() / w.sum()).exp().alias(value_col)
+        def geo_mean_std(ratio_col: str, weight_col: str) -> list[pl.Expr]:
+            logv = pl.col(ratio_col).log()
+            if weighted:
+                w = pl.col(weight_col)
+                mean = (w * logv).sum() / w.sum()
+                variance = (w * logv**2).sum() / w.sum() - mean**2
+            else:
+                mean = logv.mean()
+                variance = (logv**2).mean() - mean**2
+            std = pl.when(variance > 0).then(variance.sqrt()).otherwise(0.0)
+            return [mean.exp().alias(ratio_col), std.exp().alias(f"{ratio_col}_std")]
 
-        aggs = [geo(f"e2e_{k}_time_s", "e2e_none_time_s") for k, _, _ in settings]
-        aggs += [geo(f"kernel_{c}", "kernel_nsys_time_s") for _, _, c in settings if c]
+        aggs = [
+            expr
+            for key, _, _ in settings
+            for expr in geo_mean_std(f"e2e_{key}_ratio", "e2e_none_time_s")
+        ]
+        aggs += [
+            expr
+            for _, _, kernel_col in settings
+            if kernel_col
+            for expr in geo_mean_std(f"kernel_{kernel_col}_ratio", "kernel_nsys_time_s")
+        ]
         return aggs
 
-    def build(weighted: bool, filename: str) -> None:
-        aggs = make_aggs(weighted)
-
-        stats = {
-            (row["gpu"], row["sf"]): row
-            for row in df.group_by("gpu", "sf").agg(aggs).to_dicts()
-        }
-
-        rows = []
-        midrules = []
-        for sf in sfs:
-            for i, (key, _, kernel_col) in enumerate(settings):
-                row = {
-                    "sf": sf if i == 0 else None,  # label only the block's first row
-                    "setting": setting_labels[key],
-                }
-                for gpu in DEFAULT_GPUS:
-                    stats_key = (gpu, sf)
-                    if stats_key in stats:
-                        s = stats[stats_key]
-                        row[f"{gpu}_e2e_x"] = s[f"e2e_{key}_time_s"] / s["e2e_none_time_s"]
-                        row[f"{gpu}_kern_x"] = (
-                            s[f"kernel_{kernel_col}"] / s["kernel_nsys_time_s"]
-                            if kernel_col
-                            else None
-                        )
-                    else:
-                        row[f"{gpu}_e2e_x"] = None
-                        row[f"{gpu}_kern_x"] = None
-
-                rows.append(row)
-            midrules.append(len(rows) - 1)  # separator after each SF block
-        table_df = pl.DataFrame(rows)
-
-        headers = {"sf": "SF", "setting": "Profiler"}
-        groups = {}
-        for gpu in DEFAULT_GPUS:
-            gh = gpu_headers(gpu)
-            headers.update(gh)
-            groups[gpu.upper()] = list(gh.keys())
-
-        t = grapher.Table.from_polars(table_df).header(headers).group_headers(groups)
-        t.na("--").na("", "sf")
-        for r in midrules[:-1]:  # no rule after the final block (\bottomrule follows)
-            t.midrule_after(r)
-        for gpu in DEFAULT_GPUS:
-            t.format(f"{gpu}_e2e_x", fmt_ratio)
-            t.format(f"{gpu}_kern_x", fmt_ratio)
-
-        output_table(t, filename, args, style=grapher.LatexStyle(fit_width=False))
-
     def build_summary(weighted: bool, filename: str) -> None:
-        # Single-block summary: aggregate over every SF up to (and including)
-        # the default SF, so the per-query stats are (time-)weighted across
-        # both queries and scale factors in one geometric mean.
         aggs = make_aggs(weighted)
 
+        scoped = df.filter(dataset_scale_selection(all_common_dataset_scales(args)))
         stats = {
             row["gpu"]: row
-            for row in (
-                df.filter(pl.col("sf") <= DEFAULT_SF)
-                .group_by("gpu")
-                .agg(aggs)
-                .to_dicts()
-            )
+            for row in scoped.group_by("gpu").agg(aggs).to_dicts()
         }
 
         rows = []
@@ -1874,36 +2213,40 @@ def profiling_overhead_table(args: argparse.Namespace) -> None:
             row = {"setting": setting_labels[key]}
             for gpu in DEFAULT_GPUS:
                 s = stats.get(gpu)
-                if s is not None:
-                    row[f"{gpu}_e2e_x"] = s[f"e2e_{key}_time_s"] / s["e2e_none_time_s"]
-                    row[f"{gpu}_kern_x"] = (
-                        s[f"kernel_{kernel_col}"] / s["kernel_nsys_time_s"]
-                        if kernel_col
-                        else None
+                row[f"{gpu}_e2e_x"] = (
+                    fmt_ratio(s[f"e2e_{key}_ratio"], s[f"e2e_{key}_ratio_std"] if key != "none" else None)
+                    if s is not None
+                    else None
+                )
+                row[f"{gpu}_kern_x"] = (
+                    fmt_ratio(
+                        s[f"kernel_{kernel_col}_ratio"],
+                        s[f"kernel_{kernel_col}_ratio_std"] if key != "nsys" else None,
                     )
-                else:
-                    row[f"{gpu}_e2e_x"] = None
-                    row[f"{gpu}_kern_x"] = None
+                    if s is not None and kernel_col
+                    else None
+                )
             rows.append(row)
         table_df = pl.DataFrame(rows)
 
         headers = {"setting": "Profiler"}
         groups = {}
+        gpu_x_cols = [f"{gpu}_{suffix}" for gpu in DEFAULT_GPUS for suffix in ("e2e_x", "kern_x")]
         for gpu in DEFAULT_GPUS:
             gh = gpu_headers(gpu)
             headers.update(gh)
             groups[gpu.upper()] = list(gh.keys())
 
-        t = grapher.Table.from_polars(table_df).header(headers).group_headers(groups)
+        t = (
+            grapher.Table.from_polars(table_df)
+            .header(headers)
+            .group_headers(groups)
+            .raw(gpu_x_cols)
+        )
         t.na("--")
-        for gpu in DEFAULT_GPUS:
-            t.format(f"{gpu}_e2e_x", fmt_ratio)
-            t.format(f"{gpu}_kern_x", fmt_ratio)
 
         output_table(t, filename, args, style=grapher.LatexStyle(fit_width=True))
 
-    build(weighted=True, filename="profiling-overhead-weighted.tex")
-    build(weighted=False, filename="profiling-overhead-unweighted.tex")
     build_summary(weighted=True, filename="profiling-overhead-weighted-summary.tex")
     build_summary(weighted=False, filename="profiling-overhead-unweighted-summary.tex")
 
@@ -1923,6 +2266,7 @@ if __name__ == "__main__":
         "stall_breakdown_plot": stall_breakdown_plot,
         "kernel_boundness_table": kernel_boundness_table,
         "ipc_boundness_table": ipc_boundness_table,
+        "query_execution_time_plot": query_execution_time_plot,
         "kernel_breakdown_table": kernel_breakdown_table,
         "instruction_mix_table": instruction_mix_table,
         "profiling_overhead_table": profiling_overhead_table,

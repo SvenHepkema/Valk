@@ -1,0 +1,14 @@
+[workspace]
+name = "valk"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+
+[dependencies]
+python = "3.12.*"
+matplotlib = "==3.11.2"
+numpy = "==2.5.4"
+polars = "==2.1.0"
+tqdm = "==4.70.1"
+
+[activation]
+scripts = ["scripts/activate.sh"]

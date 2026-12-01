@@ -1,0 +1,650 @@
+{
+  "kernels": {
+    "operator_id": {
+      "description": "Identifier of the relational operator this kernel belongs to.",
+      "formula": "operator_id",
+      "unit": "",
+      "source": "maximus"
+    },
+    "operator_type": {
+      "description": "Type of the relational operator (FILTER, HASH_JOIN, GROUP_BY, ...).",
+      "formula": "operator_type",
+      "unit": "",
+      "source": "maximus"
+    },
+    "short_name": {
+      "description": "Name of the source code function, without template metaprogramming compiler mangling artifacts.",
+      "formula": "kernel_name",
+      "unit": "",
+      "source": "nsys"
+    },
+    "nsys_time_ms": {
+      "description": "Kernel duration as measured by NSYS.",
+      "formula": "duration / 1000000",
+      "unit": "ms",
+      "source": "nsys"
+    },
+    "ipc": {
+      "description": "Instructions per cycle.",
+      "formula": "sm__inst_executed.sum_roofline / (sm__cycles_elapsed.sum.per_second_roofline * (gpu__time_duration.sum_roofline / 1000000000))",
+      "unit": "inst/cycle",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_inst_count": {
+      "description": "Total instructions executed across the SM.",
+      "formula": "sm__inst_executed.sum_roofline",
+      "unit": "instructions",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_dram_sectors": {
+      "description": "Total sectors transferred to and from DRAM.",
+      "formula": "dram__sectors.sum_roofline",
+      "unit": "sectors",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_sm_clock_hz": {
+      "description": "SM clock the kernel actually ran at. Neither GPU reaches the clock it is locked to, so this is not sm_clock_mhz.",
+      "formula": "sm__cycles_elapsed.avg.per_second_roofline",
+      "unit": "Hz",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_max_ipc_per_sm": {
+      "description": "Instructions an SM can issue per cycle.",
+      "formula": "device__attribute_max_ipc_per_multiprocessor_roofline",
+      "unit": "inst/cycle",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_intensity_dram": {
+      "description": "Operational intensity at DRAM (instructions per DRAM sector).",
+      "formula": "sm__inst_executed.sum_roofline / dram__sectors.sum_roofline",
+      "unit": "inst/sector",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_intensity_l2": {
+      "description": "Operational intensity at L2 (instructions per L2 sector), as NCU sections calculate it.",
+      "formula": "sm__inst_executed.sum_roofline / lts__lts2xbar_cycles_active.sum_roofline",
+      "unit": "inst/sector",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_performance": {
+      "description": "Achieved performance (instructions per second).",
+      "formula": "sm__inst_executed.sum.per_second_roofline",
+      "unit": "inst/s",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_bandwidth_dram": {
+      "description": "Achieved DRAM bandwidth.",
+      "formula": "dram__sectors.sum.per_second_roofline",
+      "unit": "sectors/s",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_bandwidth_l2": {
+      "description": "Achieved L2 bandwidth, as NCU sections calculate it.",
+      "formula": "lts__lts2xbar_cycles_active.sum.per_second_roofline",
+      "unit": "sectors/s",
+      "source": "ncu-no-clock-control"
+    },
+    "rf_bandwidth_l1": {
+      "description": "Achieved L1 bandwidth, as NCU sections calculate it.",
+      "formula": "coalesce(l1tex__lsu_writeback_active_mem_lg.sum.per_second_roofline, l1tex__lsu_writeback_active_mem_lgds.sum.per_second_roofline) * 4",
+      "unit": "sectors/s",
+      "source": "ncu-no-clock-control"
+    },
+    "ncu_rf_cycles": {
+      "description": "Kernel duration as measured by NCU without clock control.",
+      "formula": "gpu__cycles_elapsed.sum_roofline",
+      "unit": "cycles",
+      "source": "ncu-no-clock-control"
+    },
+    "ncu_rf_time_ms": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum_roofline / 1000000",
+      "unit": "ms",
+      "source": "ncu-no-clock-control"
+    },
+    "start": {
+      "description": "Kernel start (made zero-relative to the trace start by the partitioner).",
+      "formula": "start",
+      "unit": "ns",
+      "source": "nsys"
+    },
+    "end": {
+      "description": "Kernel end (made zero-relative to the trace start by the partitioner).",
+      "formula": "end",
+      "unit": "ns",
+      "source": "nsys"
+    },
+    "long_name": {
+      "description": "Demangled kernel name.",
+      "formula": "demangled_kernel_name",
+      "unit": "",
+      "source": "nsys"
+    },
+    "nsys_time_ns": {
+      "description": "Kernel duration as measured by NSYS.",
+      "formula": "duration",
+      "unit": "ns",
+      "source": "nsys"
+    },
+    "ncu_rf_time_ns": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum_roofline",
+      "unit": "ns",
+      "source": "ncu-no-clock-control"
+    },
+    "nsys_time_s": {
+      "description": "Kernel duration as measured by NSYS.",
+      "formula": "duration / 1000000000",
+      "unit": "s",
+      "source": "nsys"
+    },
+    "ncu_rf_time_s": {
+      "description": "Kernel duration as measured by NCU.",
+      "formula": "gpu__time_duration.sum_roofline / 1000000000",
+      "unit": "s",
+      "source": "ncu-no-clock-control"
+    }
+  },
+  "operators": {
+    "type": {
+      "description": "Relational operator type (FILTER, HASH_JOIN, GROUP_BY, ...).",
+      "formula": "operator_type",
+      "unit": "",
+      "source": "maximus"
+    },
+    "start": {
+      "description": "Operator start time (made zero-relative by the partitioner).",
+      "formula": "start",
+      "unit": "",
+      "source": "nsys"
+    },
+    "end": {
+      "description": "Operator end time (made zero-relative by the partitioner).",
+      "formula": "end",
+      "unit": "",
+      "source": "nsys"
+    },
+    "operator_id": {
+      "description": "Operator identifier (links kernels to operators).",
+      "formula": "operator_id",
+      "unit": "",
+      "source": "maximus"
+    },
+    "node_id": {
+      "description": "Query-plan node identifier (links operators to plan nodes).",
+      "formula": "node_id",
+      "unit": "",
+      "source": "maximus"
+    }
+  },
+  "memcpys": {
+    "bandwidth_gb_s": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "benchmark_set": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "bytes": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "copy_type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "dataset": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "end": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu_index": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu_monitor": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "mem_clock_mhz": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_id": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "preset": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "query": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "repetition": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "repetitions": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sample": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sf": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sm_clock_mhz": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "start": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    }
+  },
+  "memsets": {
+    "benchmark_set": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "dataset": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "end": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu_index": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu_monitor": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "mem_clock_mhz": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_id": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "preset": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "query": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "repetition": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "repetitions": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sample": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sf": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sm_clock_mhz": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "start": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    }
+  },
+  "overheads": {
+    "benchmark_set": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "dataset": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "end": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu_index": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu_monitor": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "label": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "mem_clock_mhz": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_id": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "operator_type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "preset": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "query": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "repetition": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "repetitions": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sample": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sf": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sm_clock_mhz": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "start": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "type": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    }
+  },
+  "sampling_metrics": {
+    "benchmark_set": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "dataset": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu_index": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "gpu_monitor": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "mem_clock_mhz": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "preset": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "query": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "read_dram_bw_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "repetition": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "repetitions": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sample": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sf": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sm_active_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sm_clock_mhz": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "sm_issue_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "timestamp": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "total_dram_bw_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    },
+    "write_dram_bw_pct": {
+      "description": "",
+      "formula": "",
+      "unit": "",
+      "source": ""
+    }
+  }
+}

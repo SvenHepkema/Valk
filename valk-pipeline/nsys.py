@@ -92,8 +92,14 @@ class ParquetDir:
     def _table_exists(self, name) -> bool:
         return file_exists(os.path.join(self.dir_path, f"{name}.parquet"))
 
-    def _read_table(self, name) -> pl.LazyFrame:
-        return pl.scan_parquet(os.path.join(self.dir_path, f"{name}.parquet"))
+    def _read_table(self, name) -> pl.LazyFrame | None:
+        path = os.path.join(self.dir_path, f"{name}.parquet")
+
+        if not os.path.isfile(path):
+            return None
+
+        return pl.scan_parquet(path)
+
 
     def query_nvtx_regions(self, time_span: TimeSpan | None) -> pl.DataFrame:
         df = (
@@ -128,13 +134,23 @@ class ParquetDir:
         return df.collect()
 
     def query_overheads(self, time_span: TimeSpan | None) -> pl.DataFrame:
+        enum_df = self._read_table("ENUM_CUPTI_OVERHEAD_TYPE")
+
+        if enum_df is None:
+            return pl.DataFrame(schema={
+                "start": pl.Int64, 
+                "end": pl.Int64, 
+                "type": pl.UInt32, 
+                "label": pl.String,
+            })
+
+
         df = (
             self._read_table("CUPTI_ACTIVITY_KIND_OVERHEAD")
             .select(["start", "end", "overheadType"])
             .rename({"overheadType": "type"})
         )
 
-        enum_df = self._read_table("ENUM_CUPTI_OVERHEAD_TYPE").filter()
         df = df.join(enum_df, left_on="type", right_on="id", how="inner").select(
             ["start", "end", "type", "label"]
         )

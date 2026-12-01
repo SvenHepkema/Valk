@@ -1,9 +1,15 @@
 import pathlib
+import re
 from typing import Any, Callable
 
 import polars as pl
 from dataclasses import dataclass
-import ncu_report
+
+try:
+    import ncu_report
+except ImportError:
+    print("ncu_report PACKAGE NOT FOUND, CAN NOT EXTRACT NCU REPORTS. USE A MACHINE WITH Nsight Compute TO RESOLVE")
+    ncu_report = None
 
 # Descriptions from https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#metrics-reference
 GENERAL_METRICS = [
@@ -231,3 +237,18 @@ class Profile:
         ).fill_null(0)
 
         return df
+
+
+def get_operator(_: int, name: str) -> str | None:
+    operator_re = re.compile(r"^OPERATOR_\d+_\d+_GPU_[A-Z0-9]+_(.+)$")
+    if name.startswith("OPERATOR"):
+        m = operator_re.match(name)
+        return m.group(1) if m else None
+    return None
+
+
+operator_extractor = NVTXRegionExtractor(name="ncu_operator_type", extractor=get_operator)
+
+
+def parse_report(path: str) -> pl.DataFrame:
+    return Profile(path).parse(nvtx_extractors=[operator_extractor])

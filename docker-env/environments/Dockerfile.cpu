@@ -1,4 +1,0 @@
-FROM maximus-base:latest
-
-COPY --from=maximus-dependency-arrow:latest /usr/local/arrow_install /usr/local/arrow_install
-COPY --from=maximus-dependency-taskflow:latest /usr/local/taskflow_install /usr/local/taskflow_install

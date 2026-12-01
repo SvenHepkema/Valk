@@ -1,23 +1,32 @@
-This repository contains the artifacts and reproduction steps, for the paper 'Over the Memory Wall, Into the Instruction Wall: The New Bottleneck in GPU Data Processing'.
+# Artifacts
 
-The dataset of the paper is stored in `./data`. 
+`paper/report.pdf` is a pdf that shows each figure in the paper for every measured scale factor and benchmark.
 
-# Reproduction Steps
+`data.tar.zst` contains all of the data for all figures and tables in the paper.
 
-Before you start, clone the repository and this branch:
+# Reproducing figures and tables
 
-```sh
-git clone -b vldb-2027-artifact git@github.com:SvenHepkema/Valk.git
-cd Valk
+1. Make sure pixi is [installed](https://pixi.prefix.dev/latest/installation/).
+
+```bash
+curl -fsSL https://pixi.sh/install.sh | sh
 ```
 
-*If you want to only reproduce the figures and tables*, skip to step 3 (you can use the dataset stored in `./data').
+2. Enter a pixi shell:
 
-*If you want to only test the Valk UI*, skip to step 4 (you can use the dataset stored in `./data').
+```bash
+pixi shell
+```
 
-To fully reproduce the paper:
+3. Reproduce graphs:
 
-1. Follow the instructions in **docker-env** to collect measurements on both L4 and GH200 GPUs.
-2. Follow the instructions in **valk-pipeline** to convert the raw measurements into the unified dataset.
-3. Follow the instructions in **paper** to reproduce the figures and tables in the paper.
-4. Follow the instructions in **valk-ui** to view the unified dataset in the Valk UI.
+```bash
+./paper/paper.py ./data/profiling/ paper/ all
+./paper/ridgeline.py ./data/clock-sweep/ paper/ all
+```
+
+# Reproducing measurements
+
+To reproduce the paper's measurements, follow the benchmarking steps in [Maximus](https://gitlab.inf.ethz.ch/PUB-SYSTEMS/eth-dataprocessing/Maximus). 
+
+Then follow the steps in `valk-pipeline`.

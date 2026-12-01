@@ -12,6 +12,14 @@ WARP_SCHEDULERS_PER_SM = 4
 # Bytes per DRAM sector, to convert a sectors/s bandwidth into bytes/s.
 DRAM_SECTOR_BYTES = 32
 
+# Every "share of kernel time" in the paper is weighted by this column. The
+# nsys time is the lightly-perturbed real execution time and the column behind
+# the speedup table and the query-time figure, so kernel-time shares stay
+# consistent with the headline timings. The ncu_* times are replay times and
+# must not be mixed in.
+KERNEL_TIME_COL = "nsys_time_s"
+KERNEL_TIME_SUM_COL = f"sum_{KERNEL_TIME_COL}"
+
 def get_gpu_rooflines(data_dir: str) -> pl.LazyFrame:
     peaks = pl.scan_parquet(os.path.join(data_dir, "roofline_peaks.parquet"))
 
@@ -80,10 +88,16 @@ def get_sm_clock(data_dir: str, gpus: list[str] | None = None) -> pl.LazyFrame:
     return lf
 
 
+def _scan_kernels(data_dir: str) -> pl.LazyFrame:
+    return pl.scan_parquet(os.path.join(data_dir, "kernels.parquet")).filter(
+        pl.col("ncu_rf_time_s").is_not_null()
+    )
+
+
 def get_kernels(data_dir: str) -> pl.LazyFrame:
     roofline_peaks = get_gpu_rooflines(data_dir)
     kernels_df = (
-        pl.scan_parquet(os.path.join(data_dir, "kernels.parquet"))
+        _scan_kernels(data_dir)
         .join(roofline_peaks, on=["gpu"], how="inner")
         .with_columns(
             [
@@ -96,6 +110,7 @@ def get_kernels(data_dir: str) -> pl.LazyFrame:
         .select(
             [
                 "gpu",
+                "dataset",
                 "sf",
                 "query",
                 "nsys_time_s",
@@ -121,11 +136,80 @@ def get_kernels(data_dir: str) -> pl.LazyFrame:
     return kernels_df
 
 
+def _median_kernel_time_per_query(data_dir: str) -> pl.LazyFrame:
+    """Per (gpu, dataset, sf, query): the median summed kernel time over its
+    nsys runs, one run being a (sample, repetition) pair. The median rather
+    than the last run is what the reviewers asked for, and it is the reduction
+    every repeated measurement in this file uses."""
+    group_keys = ["gpu", "dataset", "sf", "query"]
+    per_run = (
+        pl.scan_parquet(os.path.join(data_dir, "kernels.parquet"))
+        .group_by(group_keys + ["sample", "repetition"])
+        .agg(pl.col("nsys_time_s").sum().alias("run_s"))
+    )
+    return per_run.group_by(group_keys).agg(
+        pl.col("run_s").median().alias("median_run_s")
+    )
+
+
+def get_kernel_time_by_dataset(data_dir: str) -> pl.LazyFrame:
+    median_per_query = _median_kernel_time_per_query(data_dir)
+
+    scale_gpu_count = median_per_query.group_by("dataset", "sf").agg(
+        pl.col("gpu").n_unique().alias("n_gpus_at_scale")
+    )
+    query_gpu_count = median_per_query.group_by("dataset", "sf", "query").agg(
+        pl.col("gpu").n_unique().alias("n_gpus_for_query")
+    )
+    complete_queries = (
+        query_gpu_count.join(
+            scale_gpu_count, on=["dataset", "sf"], how="inner", nulls_equal=True
+        )
+        .filter(pl.col("n_gpus_for_query") == pl.col("n_gpus_at_scale"))
+        .select("dataset", "sf", "query")
+    )
+    median_per_query = median_per_query.join(
+        complete_queries, on=["dataset", "sf", "query"], how="inner", nulls_equal=True
+    )
+
+    return median_per_query.group_by("gpu", "dataset", "sf").agg(
+        (pl.col("median_run_s").sum() * 1000).alias("ms")
+    )
+
+
+def get_query_time_breakdown(data_dir: str) -> pl.LazyFrame:
+    """Per (gpu, dataset, sf, query): unprofiled end-to-end time (the median
+    of its repetitions), the matching median-run sum of kernel times, and the
+    remainder ("overhead"). A query that failed to complete on a GPU simply
+    has no row for that GPU, same as every other query/kernel join in this
+    file."""
+    group_keys = ["gpu", "dataset", "sf", "query"]
+    e2e = (
+        pl.scan_parquet(os.path.join(data_dir, "queries.parquet"))
+        .filter(pl.col("profiler") == "none")
+        .group_by(group_keys)
+        .agg((pl.col("executor_time_ns").median() / 1e9).alias("e2e_time_s"))
+    )
+
+    return (
+        e2e.join(
+            _median_kernel_time_per_query(data_dir),
+            on=group_keys,
+            how="left",
+            nulls_equal=True,
+        )
+        .rename({"median_run_s": "kernel_time_s"})
+        .with_columns(
+            (pl.col("e2e_time_s") - pl.col("kernel_time_s")).alias("overhead_time_s")
+        )
+    )
+
+
 STALL_PCT_SUFFIX = "_stall_pct"
 
 
 def get_kernel_saturation(data_dir: str) -> pl.LazyFrame:
-    lf = pl.scan_parquet(os.path.join(data_dir, "kernels.parquet"))
+    lf = _scan_kernels(data_dir)
     stall_cols = [
         c for c in lf.collect_schema().names() if c.endswith(STALL_PCT_SUFFIX)
     ]
@@ -140,6 +224,7 @@ def get_kernel_saturation(data_dir: str) -> pl.LazyFrame:
         .select(
             [
                 "gpu",
+                "dataset",
                 "sf",
                 "query",
                 "nsys_time_s",
@@ -163,14 +248,14 @@ def get_kernel_saturation(data_dir: str) -> pl.LazyFrame:
 
 
 MATCHED_KERNEL_COLS = [
-    "ncu_rf_time_s",
+    KERNEL_TIME_COL,
 ]
 
 
 def get_matched_kernels(
-    data_dir: str, base_gpu: str, target_gpu: str
+    data_dir: str, dataset: str, base_gpu: str, target_gpu: str
 ) -> pl.LazyFrame:
-    kernels = pl.scan_parquet(os.path.join(data_dir, "kernels.parquet"))
+    kernels = _scan_kernels(data_dir).filter(pl.col("dataset") == dataset)
     group_keys = ["sf", "query"]
     join_keys = group_keys + ["short_name", "long_name", "occurrence"]
 
@@ -187,19 +272,21 @@ def get_matched_kernels(
         rename = {c: f"{c}{suffix}" for c in MATCHED_KERNEL_COLS}
         return indexed.select(join_keys + MATCHED_KERNEL_COLS).rename(rename)
 
+    # nulls_equal: a dataset without a scale factor carries sf = null, and a
+    # plain join drops it instead of matching null to null.
     return side(base_gpu, "_base").join(
-        side(target_gpu, "_target"), on=join_keys, how="inner"
+        side(target_gpu, "_target"), on=join_keys, how="inner", nulls_equal=True
     )
 
 
 def get_matched_speedup_by_class(
-    data_dir: str, base_gpu: str, target_gpu: str, sf: int
+    data_dir: str, dataset: str, base_gpu: str, target_gpu: str, sf: int | None
 ) -> pl.LazyFrame:
-    weight = pl.col("ncu_rf_time_s_target")
-    ratio = pl.col("ncu_rf_time_s_base") / pl.col("ncu_rf_time_s_target")
+    weight = pl.col(f"{KERNEL_TIME_COL}_target")
+    ratio = pl.col(f"{KERNEL_TIME_COL}_base") / pl.col(f"{KERNEL_TIME_COL}_target")
     return (
-        get_matched_kernels(data_dir, base_gpu, target_gpu)
-        .filter(pl.col("sf") == sf)
+        get_matched_kernels(data_dir, dataset, base_gpu, target_gpu)
+        .filter(pl.col("sf").eq_missing(sf))
         .group_by("short_name")
         .agg(
             weight.sum().alias("speedup_weight_sum"),
@@ -263,33 +350,24 @@ def combine_ncu_weighted(
 def _add_time_shares(
     lf: pl.LazyFrame, group_col: str, time_col: str
 ) -> pl.LazyFrame:
+    group_total = pl.col(time_col).sum().over(group_col)
     return (
-        lf.with_columns([
-            (pl.col(f"sum_{time_col}") / pl.col(f"sum_{time_col}").sum().over(group_col) * 100).alias(
-                "sum_pct"
-            ),
-            (pl.col(f"mean_{time_col}") / pl.col(f"sum_{time_col}").sum().over(group_col) * 100).alias(
-                "mean_pct"
-            ),
-            (pl.col(f"median_{time_col}") / pl.col(f"sum_{time_col}").sum().over(group_col) * 100).alias(
-                "median_pct"
-            ),
-        ])
-        .sort([group_col, f"sum_{time_col}"], descending=[False, True])
+        lf.with_columns((pl.col(time_col) / group_total * 100).alias("sum_pct"))
+        .sort([group_col, time_col], descending=[False, True])
         .with_columns(pl.col("sum_pct").cum_sum().over(group_col).alias("cum_pct"))
     )
 
 
 def get_kernel_breakdown(
-    data_dir: str, gpus: list[str], sf: int
+    data_dir: str, dataset: str, gpus: list[str], sf: int | None
 ) -> pl.LazyFrame:
-    w = pl.col("ncu_rf_time_ns")
+    w = pl.col(KERNEL_TIME_COL)
     weighted = [
         ((pl.col(m) * w).sum() / w.sum()).alias(m)
         for m in KERNEL_BREAKDOWN_METRICS
     ]
 
-    ncu_weight = pl.col("ncu_rf_time_ns")
+    ncu_weight = pl.col(KERNEL_TIME_COL)
     ncu_metrics = NCU_WEIGHTED_METRICS
 
     def weighted_moment_accumulators(
@@ -336,8 +414,12 @@ def get_kernel_breakdown(
     mem_bound_time = pl.when(is_memory_bound).then(w).otherwise(0.0)
 
     agg = (
-        pl.scan_parquet(os.path.join(data_dir, "kernels.parquet"))
-        .filter((pl.col("gpu").is_in(gpus)) & (pl.col("sf") == sf))
+        _scan_kernels(data_dir)
+        .filter(
+            (pl.col("dataset") == dataset)
+            & (pl.col("gpu").is_in(gpus))
+            & pl.col("sf").eq_missing(sf)
+        )
         .join(rooflines, on="gpu", how="inner")
         .with_columns(
             (pl.col("rf_bandwidth_dram") / pl.col("peak_dram_bw") * 100).alias(
@@ -346,9 +428,7 @@ def get_kernel_breakdown(
         )
         .group_by(["gpu", "short_name"])
         .agg(
-            pl.sum("ncu_rf_time_ns").alias("sum_time_s"),
-            pl.mean("ncu_rf_time_ns").alias("mean_time_s"),
-            pl.median("ncu_rf_time_ns").alias("median_time_s"),
+            pl.sum(KERNEL_TIME_COL).alias(KERNEL_TIME_SUM_COL),
             mem_bound_time.sum().alias("mem_bound_time_sum"),
             *weighted,
             *ncu_accumulators,
@@ -377,29 +457,87 @@ def get_kernel_breakdown(
         ]
     ).alias("operators")
     agg = agg.with_columns(*reductions).with_columns(
-        (pl.col("mem_bound_time_sum") / pl.col("sum_time_s") * 100).alias(
+        (pl.col("mem_bound_time_sum") / pl.col(KERNEL_TIME_SUM_COL) * 100).alias(
             "mem_bound_pct"
         ),
         operators,
     )
 
-    return _add_time_shares(agg, group_col="gpu", time_col="time_s")
+    return _add_time_shares(agg, group_col="gpu", time_col=KERNEL_TIME_SUM_COL)
 
 
 INSTRUCTION_MIX_BUCKETS: list[tuple[str, list[str]]] = [
     ("Memory", ["memory"]),
     ("Control", ["control"]),
-    ("Bitwise Operations", ["bit"]),
-    ("Conversion", ["conversion"]),
+    ("Bitwise", ["bit"]),
+    ("Conver.", ["conversion"]),
     ("Uniform", ["uniform"]),
-    ("Inter-thread Comm.", ["inter_thread_communication"]),
-    ("Float Arithmetic", ["fp16", "fp32", "fp64", "fp8"]),
-    ("Integer Arithmetic", ["integer"]),
+    ("Comm.", ["inter_thread_communication"]),
+    ("Float", ["fp16", "fp32", "fp64", "fp8"]),
+    ("Integer", ["integer"]),
     ("Other", ["misc"]),
 ]
 
+def _common_sfs(lf: pl.LazyFrame, dataset: str, gpus: list[str]) -> list[int | None]:
+    df = (
+        lf.filter((pl.col("dataset") == dataset) & pl.col("gpu").is_in(gpus))
+        .select("gpu", "sf")
+        .unique()
+        .collect()
+    )
+    gpu_set = set(gpus)
+    return sorted(
+        (
+            sf
+            for sf in df["sf"].unique(maintain_order=True).to_list()
+            if gpu_set <= set(df.filter(pl.col("sf").eq_missing(sf))["gpu"].to_list())
+        ),
+        key=lambda sf: (sf is None, sf),
+    )
+
+
+def _highest_common_sf(
+    lf: pl.LazyFrame, dataset: str, gpus: list[str]
+) -> int | None:
+    common = _common_sfs(lf, dataset, gpus)
+    assert common, (
+        f"no scale of {dataset} was completed by all of {gpus}, so there is "
+        "nothing the GPUs can be compared at"
+    )
+    scaled = [sf for sf in common if sf is not None]
+    return max(scaled) if scaled else None
+
+
+def get_common_sfs(data_dir: str, dataset: str, gpus: list[str]) -> list[int | None]:
+    """Every sf value (None included, for datasets with no scale factor) for
+    which every one of `gpus` has at least one NCU-profiled kernel of this
+    dataset -- the scales a per-kernel figure can be drawn at."""
+    return _common_sfs(_scan_kernels(data_dir), dataset, gpus)
+
+
+def get_highest_common_sf(data_dir: str, dataset: str, gpus: list[str]) -> int | None:
+    """The largest scale of `dataset` every one of `gpus` has NCU-profiled
+    kernels for, or None for a dataset that has no scale factor."""
+    return _highest_common_sf(_scan_kernels(data_dir), dataset, gpus)
+
+
+def get_highest_common_query_sf(
+    data_dir: str, dataset: str, gpus: list[str]
+) -> int | None:
+    """As get_highest_common_sf, but over the unprofiled query timings. Figures
+    built from those must not have their scale chosen by NCU coverage, which is
+    a property of a different run."""
+    return _highest_common_sf(
+        pl.scan_parquet(os.path.join(data_dir, "queries.parquet")).filter(
+            pl.col("profiler") == "none"
+        ),
+        dataset,
+        gpus,
+    )
+
+
 def get_instruction_mix(
-    data_dir: str, gpus: list[str],
+    data_dir: str, gpus: list[str], dataset_scales: list[tuple[str, int | None]]
 ) -> pl.LazyFrame:
     _INST_OP = "op_{}_inst_count"
     labels = [label for label, _ in INSTRUCTION_MIX_BUCKETS]
@@ -409,10 +547,17 @@ def get_instruction_mix(
         for op in ops
     }
 
+    selection = pl.any_horizontal(
+        [
+            (pl.col("dataset") == dataset)
+            & pl.col("sf").eq_missing(sf)
+            for dataset, sf in dataset_scales
+        ]
+    )
     per_gpu = (
-        pl.scan_parquet(os.path.join(data_dir, "kernels.parquet"))
-        .filter((pl.col("gpu").is_in(gpus)))
-        .group_by("gpu")
+        _scan_kernels(data_dir)
+        .filter(pl.col("gpu").is_in(gpus) & selection)
+        .group_by("dataset", "gpu")
         .agg(*[pl.sum(col).alias(op) for op, col in op_cols.items()])
     )
 
@@ -428,98 +573,85 @@ def get_instruction_mix(
         for l in labels
     ]
     return counts.with_columns(shares).select(
-        ["gpu", "total_count"]
+        ["dataset", "gpu", "total_count"]
         + [f"{l}_count" for l in labels]
         + [f"{l}_pct" for l in labels]
     )
 
 
+# (our name for the setting, the `profiler` category it corresponds to in
+# queries.parquet, the matching per-kernel time column in kernels.parquet).
 PROFILING_SETTINGS = [
-    ("none", "default_executor_time_ns", None),
-    ("nsys", "nsys_executor_time_ns", "nsys_time_s"),
-    ("ncu_no_clock", "ncu-roofline_executor_time_ns", "ncu_rf_time_s"),
-    ("ncu", "ncu_executor_time_ns", "ncu_time_s"),
+    ("none", "none", None),
+    ("nsys", "nsys", "nsys_time_s"),
+    ("ncu_no_clock", "ncu_roofline", "ncu_rf_time_s"),
+    ("ncu", "ncu", "ncu_time_s"),
 ]
 
 
 def get_profiling_comparison(data_dir: str) -> pl.LazyFrame:
     kernel_time_cols = [c for _, _, c in PROFILING_SETTINGS if c is not None]
+    group_keys = ["gpu", "dataset", "sf", "query"]
+
+    # A profiler's kernel time is only comparable against the nsys time of the
+    # *same* kernels. NCU does not always return a kernel, so summing its
+    # column over the whole query and dividing by the full nsys sum understates
+    # the ratio wherever coverage is partial; each column therefore carries its
+    # own matched nsys baseline.
+    def matched_sums(c: str) -> list[pl.Expr]:
+        both = pl.col(c).is_not_null() & pl.col(KERNEL_TIME_COL).is_not_null()
+        return [
+            pl.when(both.any())
+            .then(pl.col(c).filter(both).sum())
+            .alias(f"kernel_{c}"),
+            pl.when(both.any())
+            .then(pl.col(KERNEL_TIME_COL).filter(both).sum())
+            .alias(f"base_{c}"),
+        ]
+
+    def null_safe_median(c: str) -> pl.Expr:
+        return (
+            pl.when(pl.col(c).null_count() == pl.len())
+            .then(None)
+            .otherwise(pl.col(c).median())
+            .alias(c)
+        )
+
+    sum_cols = [f"{prefix}_{c}" for c in kernel_time_cols for prefix in ("kernel", "base")]
     kernels = (
         pl.scan_parquet(os.path.join(data_dir, "kernels.parquet"))
-        .group_by(["gpu", "sf", "query"])
-        .agg([pl.sum(c).alias(f"kernel_{c}") for c in kernel_time_cols])
+        .group_by(group_keys + ["sample", "repetition"])
+        .agg([expr for c in kernel_time_cols for expr in matched_sums(c)])
+        .group_by(group_keys)
+        .agg([null_safe_median(c) for c in sum_cols])
     )
 
-    e2e = [
-        (pl.col(e2e_col) / 1_000_000_000).alias(f"e2e_{key}_time_s")
-        for key, e2e_col, _ in PROFILING_SETTINGS
-    ]
+    queries = pl.scan_parquet(os.path.join(data_dir, "queries.parquet"))
+    is_ncu_family = pl.col("profiler").is_in(["ncu", "ncu_roofline"])
+    is_last_repetition = pl.col("repetition") == pl.col("repetition").max().over(
+        group_keys + ["profiler", "sample"]
+    )
+    e2e_wide = (
+        queries.filter(~is_ncu_family | is_last_repetition)
+        .group_by(group_keys + ["profiler"])
+        .agg((pl.col("executor_time_ns").median() / 1_000_000_000).alias("time_s"))
+        .collect()
+        .pivot(on="profiler", index=group_keys, values="time_s")
+        .rename(
+            {profiler: f"e2e_{key}_time_s" for key, profiler, _ in PROFILING_SETTINGS}
+        )
+        .lazy()
+    )
 
     return (
-        pl.scan_parquet(os.path.join(data_dir, "queries.parquet"))
-        .filter((pl.col("processing_successful") == True))
-        .with_columns(e2e)
-        .join(kernels, on=["gpu", "sf", "query"], how="inner")
+        # nulls_equal: a dataset without a scale factor carries sf = null, and
+        # a plain join drops it instead of matching null to null.
+        e2e_wide.join(kernels, on=group_keys, how="inner", nulls_equal=True)
         .select(
-            ["gpu", "sf", "query"]
+            group_keys
             + [f"e2e_{key}_time_s" for key, _, _ in PROFILING_SETTINGS]
-            + [f"kernel_{c}" for c in kernel_time_cols]
+            + [f"{prefix}_{c}" for c in kernel_time_cols for prefix in ("kernel", "base")]
         )
     )
 
 
-def get_queries(data_dir: str) -> pl.LazyFrame:
-    kernels_df = (
-        get_kernels(data_dir)
-        .select(
-            [
-                "gpu",
-                "sf",
-                "query",
-                "nsys_time_s",
-                "ncu_rf_time_s",
-            ]
-        )
-        .group_by(["gpu", "sf", "query"])
-        .agg(
-            pl.sum("nsys_time_s").alias("sum_kernels_nsys_time_s"),
-            pl.sum("ncu_rf_time_s").alias("sum_kernels_ncu_rf_time_s"),
-        )
-    )
-
-    queries = (
-        (
-            pl.scan_parquet(os.path.join(data_dir, "queries.parquet"))
-            .filter(pl.col("processing_successful") == True)
-            .with_columns(
-                [
-                    (
-                        pl.col("nsys_executor_time_ns") / 1_000_000_000
-                    ).alias("nsys_query_end_to_end_time_s"),
-                ]
-            )
-            .join(kernels_df, on=["gpu", "sf", "query"], how="inner")
-            .filter(pl.col("sf") <= 100)
-        )
-        .select(
-            [
-                "gpu",
-                "sf",
-                "query",
-                "nsys_query_end_to_end_time_s",
-                "sum_kernels_nsys_time_s",
-                "sum_kernels_ncu_rf_time_s",
-            ]
-        )
-        .with_columns(
-            [
-                (
-                    pl.col("sum_kernels_nsys_time_s")
-                    / pl.col("nsys_query_end_to_end_time_s")
-                    * 100
-                ).alias("time_spent_in_kernels_pct"),
-            ]
-        )
-    )
-
-    return queries
